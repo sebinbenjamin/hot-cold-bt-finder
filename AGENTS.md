@@ -6,7 +6,7 @@ Guidance for AI coding agents (including Claude Code) working in this repository
 
 A single-page Web Bluetooth "hot/cold" finder: scan for BLE advertisements, pick a target, then walk around while a gauge, click track, and warmer/colder verdict track its RSSI.
 
-Native ES modules served as-is: no build step, no runtime dependencies. The files in the repo are the files the browser loads, so `index.html`'s `<script type="module" src="js/main.js">` and stylesheet link are the entry points. `README.md` holds the user-facing workflow and the module map; update it when either changes. Decisions live in `docs/adr/`; add one when you change a structural rule below.
+Native ES modules served as-is: no build step, no runtime dependencies. Serve with `npm start`; module scripts need a JavaScript MIME type, which `python -m http.server` on Windows does not always send. The files in the repo are the files the browser loads, so `index.html`'s `<script type="module" src="js/main.js">` and stylesheet links are the entry points. `README.md` holds the user-facing workflow and the module map; update it when either changes. Decisions live in `docs/adr/`; add one when you change a structural rule below.
 
 ## Verifying a change
 
@@ -26,19 +26,26 @@ The Windows cause is **unresolved**. `docs/research/web-bluetooth-scanning-suppo
 
 ## Architecture
 
-**Radio seam.** `js/main.js` talks to a `Radio` (`js/radio/radio.js`), never to `navigator.bluetooth`. Two acquisition paths, mirroring Web Bluetooth: `scan()` (`requestLEScan`, every advert nearby) and `pick()` then `watch()` (`requestDevice` + `watchAdvertisements`, one device; records are pinned). The picker filter is a case-sensitive `namePrefix` that drops unnamed devices. When `requestLEScan` is missing, `assessSupport()` puts the scan button in picker mode. Failures are `RadioError`s whose `code` is the DOMException name or one of ours (`PermissionTimeout`, `Cancelled`, `NoSignalApi`, `Unavailable`). `web-bluetooth.js` takes its dependencies as arguments so its lifecycle rules are tested against a fake; `simulated.js` is loaded only under `?sim`.
+**Radio seam.** `js/main.js` talks to a `Radio` (`js/radio/radio.js`), never to `navigator.bluetooth`. Two acquisition paths, mirroring Web Bluetooth: `scan()` (`requestLEScan`, every advert nearby) and `pick()` then `watch()` (`requestDevice` + `watchAdvertisements`, one device; records are pinned). The picker filter is a case-sensitive `namePrefix` that drops unnamed devices. When `requestLEScan` is missing, `assessSupport()` puts the scan button in picker mode. Failures are `RadioError`s whose `code` is the DOMException name or one of ours (`PermissionTimeout`, `AvailabilityTimeout`, `Cancelled`, `NoSignalApi`, `Unavailable`). `web-bluetooth.js` takes its dependencies as arguments so its lifecycle rules are tested against a fake; `simulated.js` is loaded only under `?sim`.
 
 **One ingest point.** Every advertisement, from any path, enters through `ingest()` in `main.js`, which updates `DeviceStore` and feeds the `HuntSession` when the device is the target. Signal handling exists once; keep it that way.
 
-**Pure core, thin shell.** `signal.js` (EMA, strength, distance, trend, click interval), `device-store.js`, `hunt.js` (`readout()` projects everything the hunt screen shows) and `support.js` (platform detection and *all* user-facing failure copy) touch no DOM and no clock; they take `now` as an argument. `js/ui/*` renders their output and holds no state. Tuning constants live only in `js/config.js`.
+**Pure core, thin shell.** `signal.js` (EMA, strength, distance, trend, click interval), `device-store.js`, `hunt.js` (`readout()` projects everything the hunt screen shows) and `support.js` (platform detection and *all* user-facing failure copy) touch no DOM and no clock; they take `now` as an argument. `js/ui/*` renders their output and keeps only DOM references. Constants that tune behaviour (signal range, smoothing, trend, cadence, every timeout) live in `js/config.js`; presentation details such as click pitch or segment count stay with the module that draws them. Shared display text (`distanceText()`, `displayName()`) has one definition.
 
 **Scan watchdogs.** `SCAN_PERMISSION_TIMEOUT_MS` races `requestLEScan()` via `withTimeout()`. With `acceptAllAdvertisements` that promise is *designed* to wait for the user's answer to the permission prompt, so the timer can't tell a slow tap from a hang and is kept long; a scan that starts after the timeout is stopped on arrival. A second timer, `SCAN_SILENCE_MS` after the scan starts, surfaces the permission fix when nothing has been heard.
 
-**Rendering.** `invalidate("list" | "hunt")` coalesces to one paint per animation frame; adverts can arrive hundreds of times a second. The list view patches rows in place, keyed by device id, and holds row order still while focus is inside the list. Device names and ids are attacker-controlled: write them with `textContent` only; the CSP in `index.html` forbids inline and third-party script as a second line.
+**Rendering.** `invalidate("list" | "hunt")` coalesces to one paint per animation frame; adverts can arrive hundreds of times a second. The list view patches rows in place, keyed by device id, and holds row order still while focus is inside the list. `store.prune()` also runs on a timer, so a long hunt or a flood of forged addresses stays bounded by `MAX_DEVICES`.
 
 **Lifecycle.** Audio unlocks inside the tap that enters a hunt. A wake lock is held while hunting. On `visibilitychange` the `Metronome` stops when hidden and restarts, re-acquiring the wake lock, on return.
 
 **Diagnostics (`?debug`).** `diagLines()` in `js/ui/diagnostics.js` is the single source for the panel rows and the clipboard text; add fields there. Debug counters, raw error codes, and device ids stay behind `?debug`; the normal view shows only plain copy.
+
+## Security
+
+- **Untrusted input.** Device names and ids come over the air from anyone nearby: write them with `textContent` only. The CSP in `index.html` is the second line: it denies everything but our own files, and Trusted Types make the browser throw on `innerHTML`. Build DOM with `h()`.
+- **No third parties.** The page loads and contacts only its own origin; fonts are self-hosted in `fonts/`. The e2e fixture fails on any other request. Bring a new asset into the repo with its licence.
+- **Workflows.** Pin every action to a full commit SHA with a `# vX.Y.Z` comment, give each job its own minimal `permissions`, and check out with `persist-credentials: false`.
+- **Dependencies.** Dev-only and exact-versioned. `.npmrc` blocks install scripts and releases under a week old; when an install fails on either, pick an older release or ask, and keep the setting.
 
 ## Coding Style & Naming Conventions
 

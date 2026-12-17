@@ -26,12 +26,13 @@ Signal strength is approximate. Walls, furniture and your own body all move it, 
 | --- | --- |
 | `?sim` or `?sim=<seed>` | Replaces Web Bluetooth with a simulated radio: six synthetic devices whose distance drifts on a seeded random walk, RSSI following a log-distance model plus noise. Labelled on screen. `window.__sim` lets you move devices (`__sim.setDistance("sim-keys", 2)`), silence them, or add new ones. |
 | `?debug` | Shows a diagnostics panel: secure context, whether the flag-gated APIs are really exposed, Bluetooth availability, advertisement counts per acquisition path, and the last raw error before it became friendly copy. **Copy diagnostics** puts it on the clipboard, the practical way to get state off a phone. |
+| `?sim&scan=off` | The simulator without scanning, as Chrome behaves with the flag off: the scan button becomes the picker. |
 
 They combine: `?sim&debug`.
 
 ## Development
 
-Requires Node 24+. The app itself has no runtime dependencies and no build step: the files in the repo are the files the browser loads.
+Requires Node 24.2+. The app itself has no runtime dependencies and no build step: the files in the repo are the files the browser loads.
 
 ```bash
 npm install          # dev tooling only: TypeScript, Playwright
@@ -41,7 +42,7 @@ npm test             # unit tests (node:test)
 npm run test:e2e     # end-to-end tests in Chromium against ?sim
 ```
 
-First e2e run: `npx playwright install chromium`. Any static server works for `npm start`'s job, e.g. `python -m http.server 8000`.
+First e2e run: `npx playwright install chromium`. Another static server works in place of `npm start` if it serves `.js` as JavaScript; `python -m http.server` on Windows sometimes serves it as `text/plain`, and the page then won't start.
 
 CI runs all three checks on every push and pull request. Pushing to `develop` deploys to GitHub Pages.
 
@@ -65,7 +66,7 @@ flowchart LR
 - **One ingest point.** Both acquisition paths (LE scan, hand-picked device) and the simulator deliver the same normalised `Advertisement` to one `ingest()`, so signal handling exists exactly once.
 - **Pure core, thin shell.** Signal maths (`signal.js`), the device map, the hunt session and every user-facing message (`support.js`) are pure and unit-tested. The DOM layer renders their output and holds no state of its own.
 - **Radio seam.** The controller talks to a `Radio` interface, never to `navigator.bluetooth`. The Web Bluetooth adapter takes its dependencies as arguments, so listener cleanup, late-scan disposal and error mapping are tested against a fake; the simulator makes the whole UI testable end to end.
-- **Untrusted input.** Device names arrive over the air. They are only ever written with `textContent`, and a Content-Security-Policy forbids inline and third-party script as a second line.
+- **Untrusted input.** Device names arrive over the air. They are only ever written with `textContent`. As a second line, a Content-Security-Policy with Trusted Types denies everything but the app's own files, so the page contacts no third party. See [SECURITY.md](SECURITY.md).
 - **Rendering.** Advertisements can arrive hundreds of times a second; updates are coalesced to one paint per animation frame, and list rows are patched in place by device id rather than rebuilt.
 
 Decisions and their reasoning are recorded in [`docs/adr/`](docs/adr/).
@@ -74,7 +75,8 @@ Decisions and their reasoning are recorded in [`docs/adr/`](docs/adr/).
 
 | Path | Contents |
 | --- | --- |
-| `index.html`, `css/styles.css` | Markup and styling |
+| `index.html`, `css/` | Markup and styling |
+| `fonts/` | Self-hosted Barlow Condensed and IBM Plex Mono, under the SIL Open Font License |
 | `js/main.js` | Controller: lifecycle state, wiring, render scheduling |
 | `js/config.js` | Every tuning constant |
 | `js/signal.js`, `js/device-store.js`, `js/hunt.js` | Signal maths, device map, hunt session |

@@ -853,6 +853,10 @@ more precisely "not from a cross-origin or sandboxed iframe without `allow=\"blu
    source it must have been, since `WebBluetoothWatchAdvertisements` is experimental. Check with the
    flag off: `'watchAdvertisements' in BluetoothDevice.prototype` should be `false`. If it is `true`
    with the flag off, shipping Chrome for Android differs from `main` and §4 needs revisiting.
+   **The premise is disputed.** A later project note (August 2026) said Android had never been tested
+   by us, which contradicts "We observed the picker path working" in the platform table and §4, and
+   "has only ever worked for us on Android" elsewhere in the repo. Settle it with a `?debug` report
+   from a real Android phone on both paths, then correct whichever statement is wrong.
 5. **Do beacon-format tags survive `neverForLocation` on Android 12+?** Android's docs say "some BLE
    beacons are filtered from the scan results". Untested, and it may be the difference between this
    app working and not for a whole class of tag.
