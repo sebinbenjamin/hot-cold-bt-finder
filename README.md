@@ -1,68 +1,86 @@
 # hot-cold-bt-finder
 
-**Live: https://sebinbenjamin.github.io/hot-cold-bt-finder/**
+**Live: https://sebinbenjamin.github.io/hot-cold-bt-finder/** · **Demo, no hardware needed: [`?sim`](https://sebinbenjamin.github.io/hot-cold-bt-finder/?sim)**
 
-hot-cold-bt-finder is a small single-page web app that helps you locate nearby Bluetooth devices by watching their signal strength. It is designed for quick, hands-on hunting: scan for nearby advertisements, select a target, and use the live meter to tell whether you are getting warmer or colder.
+Find a Bluetooth device by walking towards it. Scan for nearby advertisements, pick a target, and a live meter tracks its signal: a gauge, a warmer/colder verdict, and a click track that speeds up as you get closer, so the hunt works with the phone in your pocket.
 
-## What it does
+## Using it
 
-- Scans for nearby Bluetooth advertisements
-- Lets you pick a specific device to watch
-- Shows a live signal-strength gauge and rough distance estimate
-- Gives warm/cold feedback based on recent signal trends
-- Offers optional sound and vibration cues while hunting
+- **Start scan** lists every advertising device nearby, strongest first.
+- **Add a device by hand** opens Chrome's device picker for one device. Text in the filter box becomes the picker's name filter (a case-sensitive *prefix*; unnamed devices drop out).
+- Tap a device to hunt it. Stand still for a baseline, then walk ten steps one way: faster clicks mean closer; if it slows, turn around.
+
+Signal strength is approximate. Walls, furniture and your own body all move it, which is why distance reads as "about 3 m", never "3.14 m".
 
 ## Requirements
 
-- A modern Chromium-based browser with Web Bluetooth support
-- A device with Bluetooth enabled
-- A secure context (HTTPS or localhost)
+- Chrome over HTTPS or `localhost`, opened as a top-level page (Web Bluetooth needs a secure context; `file://` and in-app browsers fail).
+- `chrome://flags/#enable-experimental-web-platform-features` **on**, on every platform including Android. Scanning (`requestLEScan`) and per-device signal (`watchAdvertisements`) are both behind it.
+- On Android 12+, the **Nearby devices** permission for Chrome (Android 10–11: Location permission and the Location toggle). Chrome won't ask for it when you start a scan, it just fails; tapping **Add a device by hand** once does trigger the request, which then unblocks scanning.
 
-Use Chrome on Android. Scanning is experimental in Chrome and needs `chrome://flags/#enable-experimental-web-platform-features` turned on, on every platform — including Android.
+**Scanning may not work on desktop.** Chrome exposes the API there, but on our Windows machine the scan starts and no devices ever arrive. Google's own scanning sample behaves the same way, so it isn't this app; the cause isn't pinned down (see [the research notes](docs/research/web-bluetooth-scanning-support.md)). On desktop, use **Add a device by hand**.
 
-On Android you also need to grant Chrome the **Nearby devices** permission. Chrome won't ask for it when you start a scan; it just fails. Tapping **Add a device by hand** once does trigger the request, which then unblocks scanning.
+## URL switches
 
-**Scanning may not work on desktop.** Chrome exposes the API there, but on our Windows machine the permission prompt appears, you allow it, and no devices ever arrive — Google's own scanning sample behaves the same way, so it isn't this app. The cause isn't pinned down. On desktop, use **Add a device by hand**, which uses Chrome's device picker.
+| Switch | Effect |
+| --- | --- |
+| `?sim` or `?sim=<seed>` | Replaces Web Bluetooth with a simulated radio: six synthetic devices whose distance drifts on a seeded random walk, RSSI following a log-distance model plus noise. Labelled on screen. `window.__sim` lets you move devices (`__sim.setDistance("sim-keys", 2)`), silence them, or add new ones. |
+| `?debug` | Shows a diagnostics panel: secure context, whether the flag-gated APIs are really exposed, Bluetooth availability, advertisement counts per acquisition path, and the last raw error before it became friendly copy. **Copy diagnostics** puts it on the clipboard, the practical way to get state off a phone. |
 
-## Run locally
+They combine: `?sim&debug`.
 
-From the project folder, start a simple local server:
+## Development
+
+Requires Node 24+. The app itself has no runtime dependencies and no build step: the files in the repo are the files the browser loads.
 
 ```bash
-python -m http.server 8000
+npm install          # dev tooling only: TypeScript, Playwright
+npm start            # http://localhost:8000/
+npm run typecheck    # strict type-check of the JavaScript via JSDoc
+npm test             # unit tests (node:test)
+npm run test:e2e     # end-to-end tests in Chromium against ?sim
 ```
 
-Then open:
+First e2e run: `npx playwright install chromium`. Any static server works for `npm start`'s job, e.g. `python -m http.server 8000`.
 
-```text
-http://localhost:8000/
+CI runs all three checks on every push and pull request. Pushing to `develop` deploys to GitHub Pages.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph radio [Radio seam]
+    WB[web-bluetooth.js<br/>requestLEScan · requestDevice]
+    SIM[simulated.js<br/>?sim]
+  end
+  WB -- Advertisement --> I[main.js<br/>ingest]
+  SIM -- Advertisement --> I
+  I --> DS[device-store.js<br/>EMA per device]
+  I --> HS[hunt.js<br/>target history · readout]
+  DS --> LV[ui/list-view.js]
+  HS --> HV[ui/hunt-view.js]
+  HS --> AU[audio.js<br/>click cadence]
 ```
 
-If the browser prompts for Bluetooth or location permissions, allow them.
+- **One ingest point.** Both acquisition paths (LE scan, hand-picked device) and the simulator deliver the same normalised `Advertisement` to one `ingest()`, so signal handling exists exactly once.
+- **Pure core, thin shell.** Signal maths (`signal.js`), the device map, the hunt session and every user-facing message (`support.js`) are pure and unit-tested. The DOM layer renders their output and holds no state of its own.
+- **Radio seam.** The controller talks to a `Radio` interface, never to `navigator.bluetooth`. The Web Bluetooth adapter takes its dependencies as arguments, so listener cleanup, late-scan disposal and error mapping are tested against a fake; the simulator makes the whole UI testable end to end.
+- **Untrusted input.** Device names arrive over the air. They are only ever written with `textContent`, and a Content-Security-Policy forbids inline and third-party script as a second line.
+- **Rendering.** Advertisements can arrive hundreds of times a second; updates are coalesced to one paint per animation frame, and list rows are patched in place by device id rather than rebuilt.
 
-## Diagnostics
-
-Add `?debug=1` to the URL and a diagnostics panel appears under the device list. It reports what
-the browser actually exposes — secure context, whether `requestLEScan` and `watchAdvertisements`
-are present (i.e. whether the experimental flag is really on), Bluetooth availability, how many
-advertisements each acquisition path has received, and the last raw error before it was turned
-into friendly copy.
-
-**Copy diagnostics** puts the whole panel on the clipboard as plain text, which is the only
-practical way to get this off a phone. If the browser refuses clipboard access, the text appears
-in a selectable box instead.
-
-Without `?debug=1` the panel is not rendered and nothing about the app changes.
-
-## Notes
-
-- Opening the page directly from disk is likely to fail because Web Bluetooth requires a secure context.
-- If full scanning is unavailable in your browser, you can still use the device picker option.
-- Signal strength is approximate and can be affected by walls, furniture, and body position.
+Decisions and their reasoning are recorded in [`docs/adr/`](docs/adr/).
 
 ## Project files
 
-- `index.html` — markup
-- `css/styles.css` — styling
-- `js/app.js` — application logic
-- `docs/research/web-bluetooth-scanning-support.md` — sourced notes on what Chrome actually supports
+| Path | Contents |
+| --- | --- |
+| `index.html`, `css/styles.css` | Markup and styling |
+| `js/main.js` | Controller: lifecycle state, wiring, render scheduling |
+| `js/config.js` | Every tuning constant |
+| `js/signal.js`, `js/device-store.js`, `js/hunt.js` | Signal maths, device map, hunt session |
+| `js/support.js` | Platform detection and all failure copy |
+| `js/radio/` | Radio interface, Web Bluetooth adapter, simulator |
+| `js/ui/` | List, hunt and diagnostics views |
+| `types/web-bluetooth.d.ts` | Web Bluetooth type declarations (not in TypeScript's DOM lib) |
+| `test/unit/`, `test/e2e/` | Unit and end-to-end tests |
+| `docs/research/` | Sourced notes on what Chrome actually supports |
