@@ -1,0 +1,129 @@
+// @ts-check
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { DeviceStore, isSilent } from "../../js/device-store.js";
+import { DEVICE_TTL_MS } from "../../js/config.js";
+
+/**
+ * @param {string} id
+ * @param {number} rssi
+ * @param {number} at
+ * @param {Partial<import("../../js/device-store.js").Advertisement>} [extra]
+ */
+const ad = (id, rssi, at, extra = {}) => ({ id, rssi, at, ...extra });
+
+describe("DeviceStore.observe", () => {
+  it("creates a record on first sight", () => {
+    const s = new DeviceStore();
+    const d = s.observe(ad("a", -60, 1, { name: "Tag", txPower: -50 }));
+    assert.deepEqual(d, { id: "a", name: "Tag", rssi: -60, ema: -60, txPower: -50, lastSeen: 1, pinned: false });
+    assert.equal(s.size, 1);
+  });
+
+  it("smooths repeated readings and tracks the latest raw one", () => {
+    const s = new DeviceStore();
+    s.observe(ad("a", -80, 1));
+    const d = s.observe(ad("a", -60, 2));
+    assert.equal(d.rssi, -60);
+    assert.equal(d.ema, -75);
+    assert.equal(d.lastSeen, 2);
+  });
+
+  it("back-fills a name that arrives later but never overwrites one", () => {
+    const s = new DeviceStore();
+    s.observe(ad("a", -60, 1));
+    assert.equal(s.observe(ad("a", -60, 2, { name: "First" })).name, "First");
+    assert.equal(s.observe(ad("a", -60, 3, { name: "Second" })).name, "First");
+  });
+
+  it("keeps the last advertised txPower when an advert omits it", () => {
+    const s = new DeviceStore();
+    s.observe(ad("a", -60, 1, { txPower: -55 }));
+    assert.equal(s.observe(ad("a", -60, 2, { txPower: null })).txPower, -55);
+  });
+});
+
+describe("DeviceStore.pin / forget", () => {
+  it("pins a device that has not been heard yet", () => {
+    const s = new DeviceStore();
+    const d = s.pin("p", "Picked");
+    assert.equal(d.pinned, true);
+    assert.equal(d.ema, null);
+    assert.equal(d.name, "Picked");
+  });
+
+  it("pins an already-scanned device without losing its signal", () => {
+    const s = new DeviceStore();
+    s.observe(ad("a", -60, 1));
+    const d = s.pin("a", "Name");
+    assert.equal(d.ema, -60);
+    assert.equal(d.pinned, true);
+  });
+
+  it("forgets", () => {
+    const s = new DeviceStore();
+    s.pin("p", "");
+    assert.equal(s.forget("p"), true);
+    assert.equal(s.get("p"), undefined);
+  });
+});
+
+describe("DeviceStore.prune", () => {
+  it("drops unpinned devices silent past the TTL", () => {
+    const s = new DeviceStore();
+    s.observe(ad("old", -60, 0));
+    s.observe(ad("fresh", -60, DEVICE_TTL_MS));
+    assert.deepEqual(s.prune(DEVICE_TTL_MS + 1), ["old"]);
+    assert.equal(s.size, 1);
+  });
+
+  it("keeps pinned devices and the named keeper", () => {
+    const s = new DeviceStore();
+    s.pin("pinned", "");
+    s.observe(ad("target", -60, 0));
+    assert.deepEqual(s.prune(DEVICE_TTL_MS * 10, "target"), []);
+    assert.equal(s.size, 2);
+  });
+});
+
+describe("DeviceStore.view", () => {
+  const build = () => {
+    const s = new DeviceStore();
+    s.observe(ad("id-weak", -90, 1, { name: "Weak tag" }));
+    s.observe(ad("id-strong", -40, 1, { name: "Strong Watch" }));
+    s.observe(ad("id-anon", -60, 1));
+    s.pin("id-picked", "Picked");                         // never heard: sorts last
+    return s;
+  };
+
+  it("sorts strongest first with unheard devices last", () => {
+    assert.deepEqual(build().view().rows.map(d => d.id), ["id-strong", "id-anon", "id-weak", "id-picked"]);
+  });
+
+  it("filters by case-insensitive name or id substring", () => {
+    const s = build();
+    assert.deepEqual(s.view({ query: "watch" }).rows.map(d => d.id), ["id-strong"]);
+    assert.deepEqual(s.view({ query: "ANON" }).rows.map(d => d.id), ["id-anon"]);
+    assert.equal(s.view({ query: "  " }).rows.length, 4);
+  });
+
+  it("hides unnamed devices when asked", () => {
+    assert.ok(!build().view({ namedOnly: true }).rows.some(d => d.id === "id-anon"));
+  });
+
+  it("reports the unfiltered total", () => {
+    const v = build().view({ query: "zzz" });
+    assert.equal(v.rows.length, 0);
+    assert.equal(v.total, 4);
+  });
+});
+
+describe("isSilent", () => {
+  it("is silent before the first reading and after the TTL", () => {
+    const s = new DeviceStore();
+    assert.equal(isSilent(s.pin("p", ""), 0), true);
+    const d = s.observe(ad("a", -60, 1000));
+    assert.equal(isSilent(d, 1000 + DEVICE_TTL_MS), false);
+    assert.equal(isSilent(d, 1001 + DEVICE_TTL_MS), true);
+  });
+});
