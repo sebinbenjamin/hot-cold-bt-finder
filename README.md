@@ -10,7 +10,7 @@ Find a Bluetooth device by walking towards it. Scan for nearby advertisements, p
 - **Add a device by hand** opens Chrome's device picker for one device. Text in the filter box becomes the picker's name filter (a case-sensitive *prefix*; unnamed devices drop out).
 - Tap a device to hunt it. Stand still for a baseline, then walk ten steps one way: faster clicks mean closer; if it slows, turn around.
 
-Signal strength is approximate. Walls, furniture and your own body all move it, which is why distance reads as "about 3 m", never "3.14 m".
+Walls, furniture and your own body affect signal strength, so distances are approximate. From 1.5 m up to 10 m, the meter shows one decimal place ("about 3.1 m"). From 10 m up to 25 m, it rounds to whole metres ("about 12 m").
 
 ## Requirements
 
@@ -32,7 +32,7 @@ They combine: `?sim&debug`.
 
 ## Development
 
-Requires Node 24.2+. The app itself has no runtime dependencies and no build step: the files in the repo are the files the browser loads.
+Requires Node 24.2+ and npm 11.10+. The app has no runtime dependencies or build step. The browser loads the files in the repo directly.
 
 ```bash
 npm install          # dev tooling only: TypeScript, Playwright
@@ -44,7 +44,7 @@ npm run test:e2e     # end-to-end tests in Chromium against ?sim
 
 First e2e run: `npx playwright install chromium`. Another static server works in place of `npm start` if it serves `.js` as JavaScript; `python -m http.server` on Windows sometimes serves it as `text/plain`, and the page then won't start.
 
-CI runs all three checks on every push and pull request. Pushing to `develop` deploys to GitHub Pages.
+CI runs all three checks on pushes to `develop` and on pull requests. Pushing to `develop` also deploys to GitHub Pages.
 
 ## Architecture
 
@@ -79,10 +79,15 @@ Decisions and their reasoning are recorded in [`docs/adr/`](docs/adr/).
 | `fonts/` | Self-hosted Barlow Condensed and IBM Plex Mono, under the SIL Open Font License |
 | `js/main.js` | Controller: lifecycle state, wiring, render scheduling |
 | `js/config.js` | Every tuning constant |
+| `js/audio.js` | Click track and playback timing |
+| `js/wake-lock.js` | Keeps the screen awake during a hunt |
+| `js/async.js` | Promise timeouts and cleanup of late results |
 | `js/signal.js`, `js/device-store.js`, `js/hunt.js` | Signal maths, device map, hunt session |
 | `js/support.js` | Platform detection and all failure copy |
 | `js/radio/` | Radio interface, Web Bluetooth adapter, simulator |
 | `js/ui/` | List, hunt and diagnostics views |
 | `types/web-bluetooth.d.ts` | Web Bluetooth type declarations (not in TypeScript's DOM lib) |
 | `test/unit/`, `test/e2e/` | Unit and end-to-end tests |
+| `scripts/serve.js` | Local static server for development and end-to-end tests |
+| `docs/adr/` | Architecture decisions and their rationale |
 | `docs/research/` | Sourced notes on what Chrome actually supports |

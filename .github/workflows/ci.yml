@@ -10,7 +10,7 @@ permissions: {}
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Actions are pinned to full commit SHAs, because a tag can be moved to different code.
 # Dependabot raises the bumps and keeps the version comments in step.

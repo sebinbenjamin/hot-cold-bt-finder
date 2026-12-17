@@ -15,18 +15,18 @@ import { createStaticServer } from "../../scripts/serve.js";
 /**
  * Raw request: fetch() would normalise the path and forbid setting Host.
  * @param {string} path
- * @param {{ host?: string, method?: string }} [opts]
- * @returns {Promise<{ status: number | undefined, type: string | undefined, nosniff: string | undefined, body: string }>}
+ * @param {{ host?: string | null, method?: string }} [opts]
+ * @returns {Promise<{ status: number | undefined, headers: import("node:http").IncomingHttpHeaders, body: string }>}
  */
 const get = (path, { host = `localhost:${port}`, method = "GET" } = {}) =>
   new Promise((resolve, reject) => {
-    request({ host: "127.0.0.1", port, path, method, headers: { host } }, res => {
+    const headers = host === null ? {} : { host };
+    request({ host: "127.0.0.1", port, path, method, setHost: false, headers }, res => {
       let body = "";
       res.on("data", c => { body += c; });
       res.on("end", () => resolve({
         status: res.statusCode,
-        type: res.headers["content-type"],
-        nosniff: /** @type {string | undefined} */ (res.headers["x-content-type-options"]),
+        headers: res.headers,
         body
       }));
     }).on("error", reject).end();
@@ -41,6 +41,7 @@ before(async () => {
   await writeFile(join(root, "index.html"), "home");
   await writeFile(join(root, "js", "a.js"), "export {};");
   await writeFile(join(root, "fonts", "a.woff2"), "wOF2");
+  await writeFile(join(root, "fonts", "LICENSE.TXT"), "©");
   await writeFile(join(root, ".git", "config"), "private");
   await writeFile(join(dir, "outside.txt"), "private");
   server = createStaticServer(root);
@@ -57,15 +58,32 @@ describe("dev server", () => {
   it("serves the index, modules and fonts with MIME types and nosniff", async () => {
     const index = await get("/");
     assert.equal(index.body, "home");
-    assert.equal(index.nosniff, "nosniff");
-    assert.match((await get("/js/a.js")).type ?? "", /^text\/javascript/);
-    assert.equal((await get("/fonts/a.woff2")).type, "font/woff2");
+    assert.equal(index.headers["x-content-type-options"], "nosniff");
+    assert.match((await get("/js/a.js")).headers["content-type"] ?? "", /^text\/javascript/);
+    assert.equal((await get("/fonts/a.woff2")).headers["content-type"], "font/woff2");
+    const license = await get("/fonts/LICENSE.TXT");
+    assert.equal(license.headers["content-type"], "text/plain; charset=utf-8");
+    assert.equal(license.headers["content-length"], "2");
   });
 
   it("answers HEAD without a body", async () => {
     const r = await get("/", { method: "HEAD" });
     assert.equal(r.status, 200);
+    assert.equal(r.headers["content-length"], "4");
     assert.equal(r.body, "");
+  });
+
+  for(const path of ["/%", "/%00"]){
+    it(`rejects invalid path ${path} before file lookup`, async () => {
+      const r = await get(path);
+      assert.equal(r.status, 400);
+      assert.equal(r.headers["x-content-type-options"], "nosniff");
+      assert.equal(r.headers["cache-control"], "no-store");
+    });
+  }
+
+  it("returns 404 for a directory without an index", async () => {
+    assert.equal((await get("/js/")).status, 404);
   });
 
   for(const path of ["/.git/config", "/%2egit/config", "/js/../.git/config", "/js/..%2f.git%2fconfig",
@@ -81,11 +99,12 @@ describe("dev server", () => {
     try{
       await symlink(join(dir, "outside.txt"), join(root, "escape.txt"));
       await symlink(join(root, ".git", "config"), join(root, "dotlink.txt"));
+      await symlink(join(dir, "outside.txt"), join(root, "fonts", "index.html"));
     }catch(err){
       if(/** @type {{ code?: string }} */ (err)?.code === "EPERM") return t.skip("OS forbids unprivileged symlinks");
       throw err;
     }
-    for(const path of ["/escape.txt", "/dotlink.txt"]){
+    for(const path of ["/escape.txt", "/dotlink.txt", "/fonts/"]){
       const r = await get(path);
       assert.equal(r.status, 404);
       assert.doesNotMatch(r.body, /private/);
@@ -97,7 +116,14 @@ describe("dev server", () => {
     assert.equal((await get("/", { host: `localhost.evil.example:${port}` })).status, 403);
   });
 
-  it("only answers reads", async () => {
-    assert.equal((await get("/", { method: "POST" })).status, 405);
+  it("requires Host and accepts the loopback IP", async () => {
+    assert.equal((await get("/", { host: null })).status, 403);
+    assert.equal((await get("/", { host: "127.0.0.1" })).status, 200);
+  });
+
+  it("only answers reads and advertises the allowed methods", async () => {
+    const r = await get("/", { method: "POST" });
+    assert.equal(r.status, 405);
+    assert.equal(r.headers.allow, "GET, HEAD");
   });
 });

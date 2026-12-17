@@ -20,7 +20,9 @@ Pushing to `develop` publishes: GitHub Pages serves the branch root on every pus
 
 ### Platform support
 
-**Scanning has only ever worked for us on Android.** Chromium implements advertisement delivery on every platform (Windows via `BluetoothAdapterWinrt`, macOS via CoreBluetooth, Linux/ChromeOS via BlueZ/Floss), so no platform fails by construction. On our Windows machine the scan starts and no advertisements ever arrive, and Google's own [scanning sample](https://googlechrome.github.io/samples/web-bluetooth/scan.html) fails identically, so it isn't this app. `scanningProven()` in `js/support.js` gates copy conservatively on that experience.
+**Android scanning still needs fresh hardware verification.** Earlier reports conflict (see [research notes, open question 4](docs/research/web-bluetooth-scanning-support.md)). In `js/support.js`, `scanningProven()` conservatively exempts Android and ChromeOS from the desktop scanning warning. Only Android gets the **Nearby devices** permission advice when a scan hears nothing.
+
+Chromium implements advertisement delivery on Windows via `BluetoothAdapterWinrt`, macOS via CoreBluetooth, and Linux/ChromeOS via BlueZ/Floss. On our Windows machine the scan starts but no advertisements arrive. Google's own [scanning sample](https://googlechrome.github.io/samples/web-bluetooth/scan.html) behaves the same way.
 
 The Windows cause is **unresolved**. `docs/research/web-bluetooth-scanning-support.md` (§2) lists the `chrome://bluetooth-internals`, `chrome://device-log`, and picker checks that would settle it; run them before writing any explanation here. The "Windows 8 APIs with no scanning support" story is a retracted 2018 claim that predates the WinRT migration. Back any new claim about Chromium behaviour with primary sources (Chromium source, W3C spec, chromestatus).
 
