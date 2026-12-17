@@ -4,12 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#10131A">
+<meta name="description" content="Find a Bluetooth device by walking towards it: a live signal meter with a warmer/colder verdict and a click track that speeds up as you get closer.">
+<!-- Device names arrive over the air and are attacker-controlled. The app never parses them as
+     HTML; this policy is the second line: no inline script, no third-party script at all. -->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Hot Cold — Bluetooth finder</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/styles.css">
-<script src="js/app.js" defer></script>
+<script type="module" src="js/main.js"></script>
 </head>
 <body>
 
@@ -20,43 +26,45 @@
 
 <main>
 
-<!-- ============ VIEW: LIST ============ -->
-<section class="view active" id="viewList">
-  <p class="hint" id="hint">Tap a device to start hunting it.</p>
+<noscript><p class="note">This finder needs JavaScript and Chrome's Web Bluetooth.</p></noscript>
 
+<!-- ============ VIEW: LIST ============ -->
+<section class="view active" id="viewList" aria-label="Devices">
+  <p class="hint" id="hint" aria-live="polite">Tap a device to start hunting it.</p>
+
+  <!-- Disabled until the support check has run. -->
   <div class="btn-row">
-    <button id="btnScan">Start scan</button>
-    <button id="btnPick" class="quiet">Add a device by hand</button>
+    <button id="btnScan" type="button" disabled>Start scan</button>
+    <button id="btnPick" type="button" class="quiet" disabled>Add a device by hand</button>
   </div>
 
   <div class="filter">
     <input id="q" type="search" inputmode="search" autocomplete="off"
            placeholder="Filter by name or id" aria-label="Filter devices by name or id">
-    <button id="btnNamed" class="quiet chip" aria-pressed="false">Named only</button>
+    <button id="btnNamed" type="button" class="quiet chip" aria-pressed="false">Named only</button>
   </div>
-  <div class="eyebrow count" id="count"></div>
+  <div class="eyebrow count" id="count" aria-live="polite"></div>
 
-  <ul id="list"></ul>
+  <ul id="list" aria-label="Nearby devices, strongest first"></ul>
   <div class="empty" id="empty">Nothing yet.</div>
 
   <div class="note" id="support"></div>
 
-  <!-- ============ ?debug=1 DIAGNOSTICS ============ -->
-  <!-- Deliberately not class="view" — swap() strips .active from every .view. -->
-  <section id="debug" hidden>
+  <!-- ?debug diagnostics. Not a .view: it lives inside the list view. -->
+  <section id="debug" aria-label="Diagnostics" hidden>
     <div class="eyebrow">Diagnostics</div>
     <div id="dbgRows"></div>
-    <button id="btnCopyDiag" class="quiet">Copy diagnostics</button>
+    <button id="btnCopyDiag" type="button" class="quiet">Copy diagnostics</button>
     <textarea id="dbgText" class="mono" readonly hidden rows="10"
               aria-label="Diagnostics text"></textarea>
   </section>
 </section>
 
 <!-- ============ VIEW: HUNT ============ -->
-<section class="view" id="viewHunt">
+<section class="view" id="viewHunt" aria-label="Hunt">
   <div class="target">
     <div class="eyebrow">Hunting</div>
-    <div class="name" id="targetName">—</div>
+    <h2 class="name" id="targetName" tabindex="-1">—</h2>
   </div>
 
   <div class="gauge-wrap">
@@ -78,22 +86,23 @@
   </div>
 
   <div class="verdict" id="verdict">
-    <div class="word" id="verdictWord">Hold still</div>
+    <!-- Only the word is live: the detail line changes on every reading. -->
+    <div class="word" id="verdictWord" aria-live="polite">Hold still</div>
     <div class="why" id="verdictWhy">Building a baseline</div>
   </div>
 
-  <canvas id="trace"></canvas>
+  <canvas id="trace" aria-label="Signal over the last 60 seconds" role="img"></canvas>
   <div class="trace-cap">
     <span class="eyebrow">60 seconds ago</span>
     <span class="eyebrow">now</span>
   </div>
 
   <div class="toggles">
-    <button id="btnSound" aria-pressed="true" class="quiet">Sound on</button>
-    <button id="btnBuzz" aria-pressed="true" class="quiet">Buzz on</button>
+    <button id="btnSound" type="button" aria-pressed="true" class="quiet">Sound on</button>
+    <button id="btnBuzz" type="button" aria-pressed="true" class="quiet">Buzz on</button>
   </div>
 
-  <button id="btnBack" class="quiet">Back to list</button>
+  <button id="btnBack" type="button" class="quiet">Back to list</button>
 
   <div class="note">
     Stand still, then walk ten steps one way. Faster clicks mean closer.

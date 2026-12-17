@@ -9,6 +9,8 @@
   --pad:16px;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+/* The hidden attribute must win over any display rule below. */
+[hidden]{display:none !important}
 html,body{margin:0;height:100%}
 body{
   background:var(--ink);
@@ -51,6 +53,8 @@ button{
 }
 button:active{background:var(--amber);color:var(--ink)}
 button:focus-visible{outline:2px solid var(--bone);outline-offset:3px}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:disabled:active{background:transparent;color:var(--amber)}
 button.quiet{border-color:var(--hairline);color:var(--muted)}
 button.quiet:active{background:var(--hairline);color:var(--bone)}
 .btn-row{display:grid;gap:10px;margin-bottom:18px}
@@ -73,12 +77,16 @@ button.chip[aria-pressed="true"]{background:var(--amber);color:var(--ink);border
 /* ---------- device list ---------- */
 .hint{color:var(--muted);font-size:15px;margin:0 0 18px}
 #list{list-style:none;margin:0;padding:0}
-#list li{
-  border-bottom:1px solid var(--hairline);
-  padding:14px 2px;display:grid;gap:8px;cursor:pointer;
+#list li{border-bottom:1px solid var(--hairline)}
+/* Each row is a real button for keyboard access; strip the global button look. */
+button.dev{
+  all:unset;box-sizing:border-box;
+  display:grid;gap:8px;width:100%;
+  padding:14px 2px;cursor:pointer;
 }
-#list li:active{background:var(--panel)}
-.row-top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+button.dev:active{background:var(--panel)}
+button.dev:focus-visible{outline:2px solid var(--bone);outline-offset:-2px}
+.row-top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-width:0}
 .dev-name{font-size:19px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dev-name.anon{color:var(--muted)}
 .dbm{font-size:15px;color:var(--amber);white-space:nowrap}
@@ -126,7 +134,8 @@ canvas#trace{width:100%;height:74px;display:block;background:var(--panel);border
 .trace-cap{display:flex;justify-content:space-between;margin:6px 0 20px}
 
 .target{border-bottom:1px solid var(--hairline);padding-bottom:12px;margin-bottom:16px}
-.target .name{font-size:24px;font-weight:500}
+.target .name{font-size:24px;font-weight:500;margin:0;line-height:inherit}
+.target .name:focus{outline:none}
 .toggles{display:flex;gap:10px;margin-bottom:18px}
 .toggles button{flex:1;font-size:12px;padding:12px 4px}
 .toggles button[aria-pressed="true"]{background:var(--amber);color:var(--ink)}
@@ -138,8 +147,7 @@ canvas#trace{width:100%;height:74px;display:block;background:var(--panel);border
 .note b{color:var(--bone);font-weight:600}
 code{font-family:"IBM Plex Mono",monospace;font-size:12.5px;color:var(--amber);word-break:break-all}
 
-/* ?debug=1 diagnostics panel. Nothing here paints unless #debug loses its hidden attribute. */
-[hidden]{display:none !important}
+/* ---------- ?debug diagnostics panel ---------- */
 #debug{border-top:1px solid var(--hairline);margin-top:22px;padding-top:14px}
 #debug > .eyebrow{margin-bottom:10px}
 .dbg-row{

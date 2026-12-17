@@ -1,0 +1,124 @@
+// @ts-check
+/* The device map. Every acquisition path (LE scan, picker, simulator) funnels its advertisements
+   through observe(), so signal handling exists exactly once. */
+
+import { smooth } from "./signal.js";
+import { DEVICE_TTL_MS } from "./config.js";
+
+/**
+ * A normalised advertisement, whichever radio produced it.
+ * @typedef {{ id: string, rssi: number, at: number, name?: string | null, txPower?: number | null }} Advertisement
+ */
+
+/**
+ * @typedef {object} DeviceRecord
+ * @property {string} id         opaque, origin-scoped id from the browser
+ * @property {string} name       empty when the device never advertised one
+ * @property {number | null} rssi  last raw reading, dBm
+ * @property {number | null} ema   smoothed reading, dBm; null until the first advert
+ * @property {number | null} txPower advertised dBm at 1 m
+ * @property {number} lastSeen   ms; 0 when never heard
+ * @property {boolean} pinned    added by hand: never expires
+ */
+
+/** @typedef {{ query?: string, namedOnly?: boolean }} ListFilter */
+
+export class DeviceStore {
+  /** @type {Map<string, DeviceRecord>} */
+  #devices = new Map();
+
+  get size(){ return this.#devices.size; }
+
+  /** @param {string} id */
+  get(id){ return this.#devices.get(id); }
+
+  /**
+   * Fold one advertisement into its record, creating the record on first sight.
+   * @param {Advertisement} ad
+   * @returns {DeviceRecord}
+   */
+  observe(ad){
+    const d = this.#devices.get(ad.id) ?? this.#create(ad.id, false);
+    if(!d.name && ad.name) d.name = ad.name;
+    if(typeof ad.txPower === "number") d.txPower = ad.txPower;
+    d.rssi = ad.rssi;
+    d.ema = smooth(d.ema, ad.rssi);
+    d.lastSeen = ad.at;
+    return d;
+  }
+
+  /**
+   * Add a hand-picked device. It stays on the list until forgotten, heard or not.
+   * @param {string} id
+   * @param {string | null | undefined} name
+   */
+  pin(id, name){
+    const d = this.#devices.get(id) ?? this.#create(id, true);
+    d.pinned = true;
+    if(!d.name && name) d.name = name;
+    return d;
+  }
+
+  /** @param {string} id */
+  forget(id){ return this.#devices.delete(id); }
+
+  /**
+   * Drop unpinned devices that have been silent too long.
+   * @param {number} now
+   * @param {string | null} keep an id to retain regardless, i.e. the hunt target
+   * @returns {string[]} removed ids
+   */
+  prune(now, keep = null){
+    const removed = [];
+    for(const [id, d] of this.#devices){
+      if(!d.pinned && id !== keep && now - d.lastSeen > DEVICE_TTL_MS){
+        this.#devices.delete(id);
+        removed.push(id);
+      }
+    }
+    return removed;
+  }
+
+  /**
+   * The list as shown: strongest first, never-heard devices last, then filtered.
+   * The filter matches a case-insensitive substring of the name or id.
+   * @param {ListFilter} [filter]
+   * @returns {{ rows: DeviceRecord[], total: number }}
+   */
+  view({ query = "", namedOnly = false } = {}){
+    const q = query.trim().toLowerCase();
+    const all = [...this.#devices.values()].sort(byStrength);
+    const rows = all.filter(d =>
+      (!namedOnly || d.name !== "") &&
+      (!q || d.name.toLowerCase().includes(q) || d.id.toLowerCase().includes(q)));
+    return { rows, total: all.length };
+  }
+
+  /**
+   * @param {string} id
+   * @param {boolean} pinned
+   * @returns {DeviceRecord}
+   */
+  #create(id, pinned){
+    /** @type {DeviceRecord} */
+    const d = { id, name: "", rssi: null, ema: null, txPower: null, lastSeen: 0, pinned };
+    this.#devices.set(id, d);
+    return d;
+  }
+}
+
+/**
+ * Is this record currently silent, for display purposes?
+ * @param {DeviceRecord} d
+ * @param {number} now
+ */
+export function isSilent(d, now){
+  return d.ema == null || now - d.lastSeen > DEVICE_TTL_MS;
+}
+
+/** @param {DeviceRecord} a @param {DeviceRecord} b */
+function byStrength(a, b){
+  if(a.ema == null) return b.ema == null ? 0 : 1;
+  if(b.ema == null) return -1;
+  return b.ema - a.ema;
+}
