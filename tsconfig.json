@@ -1,0 +1,22 @@
+{
+  // Type-check the plain JavaScript through its JSDoc annotations. Nothing is emitted: the files
+  // the browser loads are the files in the repo.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "exactOptionalPropertyTypes": false,
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "skipLibCheck": true
+  },
+  "include": ["js/**/*.js", "types/**/*.d.ts", "scripts/**/*.js", "test/**/*.js", "playwright.config.js"]
+}

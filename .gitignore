@@ -1,3 +1,6 @@
+node_modules/
+test-results/
+playwright-report/
 *.stackdump
 Thumbs.db
 .DS_Store
