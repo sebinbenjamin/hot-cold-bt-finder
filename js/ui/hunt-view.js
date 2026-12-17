@@ -30,6 +30,8 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 export function createHuntView(els){
   drawTicks(els.ticks);
   els.arc.style.strokeDasharray = String(ARC_LENGTH);
+  els.arc.style.strokeDashoffset = String(ARC_LENGTH);
+  els.needle.style.transform = "rotate(-90deg)";
 
   // Trace colours come from the stylesheet so the palette has one source of truth.
   const css = getComputedStyle(document.documentElement);
@@ -66,6 +68,7 @@ export function createHuntView(els){
     const c = els.trace;
     const dpr = window.devicePixelRatio || 1;
     const w = c.clientWidth, ht = c.clientHeight;
+    if(!w || !ht) return;
     if(c.width !== Math.round(w * dpr) || c.height !== Math.round(ht * dpr)){
       c.width = Math.round(w * dpr);
       c.height = Math.round(ht * dpr);

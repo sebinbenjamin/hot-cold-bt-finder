@@ -44,7 +44,7 @@
            placeholder="Filter by name or id" aria-label="Filter devices by name or id">
     <button id="btnNamed" type="button" class="quiet chip" aria-pressed="false">Named only</button>
   </div>
-  <div class="eyebrow count" id="count" aria-live="polite"></div>
+  <div class="eyebrow count" id="count"></div>
 
   <ul id="list" aria-label="Nearby devices, strongest first"></ul>
   <div class="empty" id="empty">Nothing yet.</div>
@@ -72,7 +72,7 @@
 
   <div class="gauge-wrap">
     <div class="glow" id="glow"></div>
-    <svg class="gauge" viewBox="0 0 400 190" role="img" aria-label="Signal strength meter">
+    <svg class="gauge" viewBox="0 0 400 190" aria-hidden="true">
       <path class="arc-bg" d="M 40 168 A 160 160 0 0 1 360 168"/>
       <path class="arc-fill" id="arcFill" d="M 40 168 A 160 160 0 0 1 360 168"/>
       <g id="ticks"></g>
@@ -84,7 +84,7 @@
   </div>
 
   <div class="readout">
-    <span class="big mono" id="rssiVal">--</span><span class="unit mono">dBm</span>
+    <span class="big mono" id="rssiVal">--</span> <span class="unit mono">dBm</span>
     <div class="sub" id="distVal">waiting for a signal</div>
   </div>
 
@@ -101,8 +101,8 @@
   </div>
 
   <div class="toggles">
-    <button id="btnSound" type="button" aria-pressed="true" class="quiet">Sound on</button>
-    <button id="btnBuzz" type="button" aria-pressed="true" class="quiet">Buzz on</button>
+    <button id="btnSound" type="button" data-on="true" class="quiet">Sound on</button>
+    <button id="btnBuzz" type="button" data-on="true" class="quiet">Buzz on</button>
   </div>
 
   <button id="btnBack" type="button" class="quiet">Back to list</button>

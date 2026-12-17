@@ -89,7 +89,13 @@ export function createListView({ list, empty, count }, onSelect){
 
     const live = new Set(shown.map(d => d.id));
     for(const [id, row] of rows){
-      if(!live.has(id)){ row.li.remove(); rows.delete(id); }
+      if(!live.has(id)){
+        if(row.li.contains(document.activeElement)){
+          nextFocusTarget(row.li, live)?.focus({ preventScroll: true });
+        }
+        row.li.remove();
+        rows.delete(id);
+      }
     }
 
     // Re-sorting moves nodes, and moving the focused node drops focus. While a keyboard user is
@@ -104,4 +110,23 @@ export function createListView({ list, empty, count }, onSelect){
   }
 
   return { render };
+}
+
+/**
+ * Find the next surviving row button (or previous if at the end) so focus doesn't drop to body
+ * when a focused row is pruned or filtered out.
+ * @param {HTMLLIElement} li
+ * @param {Set<string>} live
+ * @returns {HTMLButtonElement | null}
+ */
+function nextFocusTarget(li, live){
+  for(let s = li.nextElementSibling; s; s = s.nextElementSibling){
+    const btn = s.firstElementChild;
+    if(btn instanceof HTMLButtonElement && btn.dataset.id && live.has(btn.dataset.id)) return btn;
+  }
+  for(let s = li.previousElementSibling; s; s = s.previousElementSibling){
+    const btn = s.firstElementChild;
+    if(btn instanceof HTMLButtonElement && btn.dataset.id && live.has(btn.dataset.id)) return btn;
+  }
+  return null;
 }

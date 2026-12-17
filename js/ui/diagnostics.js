@@ -4,7 +4,7 @@
    a failure actually was before it became friendly copy. Phones make console output unreadable,
    so the panel exists to be copied and pasted somewhere useful. */
 
-import { h } from "./dom.js";
+import { h, setText } from "./dom.js";
 
 /**
  * @typedef {object} DiagSnapshot
@@ -67,17 +67,31 @@ export function diagText(lines){
 export function createDiagnosticsPanel(els, snapshot){
   els.root.hidden = false;
   const label = els.copy.textContent ?? "";
+  /** @type {Map<string, { row: HTMLElement, val: HTMLElement }>} */
+  const rows = new Map();
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let resetTimer;
 
   function render(){
-    els.rows.replaceChildren(...diagLines(snapshot()).map(([k, v]) => {
-      const row = h("div", "dbg-row");
-      const key = h("span", "eyebrow");
-      key.textContent = k;
-      const val = h("code");
-      val.textContent = v;
-      row.append(key, val);
-      return row;
-    }));
+    const lines = diagLines(snapshot());
+    const live = new Set(lines.map(([k]) => k));
+    for(const [k, entry] of rows){
+      if(!live.has(k)){ entry.row.remove(); rows.delete(k); }
+    }
+    for(const [k, v] of lines){
+      let entry = rows.get(k);
+      if(!entry){
+        const row = h("div", "dbg-row");
+        const key = h("span", "eyebrow");
+        key.textContent = k;
+        const val = h("code");
+        row.append(key, val);
+        els.rows.append(row);
+        entry = { row, val };
+        rows.set(k, entry);
+      }
+      setText(entry.val, v);
+    }
   }
 
   // One tap on a phone, then paste. Clipboard access can be refused, so fall back to a
@@ -85,11 +99,15 @@ export function createDiagnosticsPanel(els, snapshot){
   els.copy.addEventListener("click", async () => {
     const text = diagText(diagLines(snapshot()));
     els.text.value = text;
+    clearTimeout(resetTimer);
     try{
       await navigator.clipboard.writeText(text);
+      els.text.hidden = true;
       els.copy.textContent = "Copied";
-      setTimeout(() => { els.copy.textContent = label; }, 2000);
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => { els.copy.textContent = label; }, 2000);
     }catch{
+      clearTimeout(resetTimer);
       els.text.hidden = false;
       els.text.focus();
       els.text.select();

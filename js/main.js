@@ -42,8 +42,10 @@ let radio;
 if(SIM){
   // Loaded on demand: the simulator never ships to a real session.
   const { createSimulatedRadio } = await import("./radio/simulated.js");
+  const simRaw = params.get("sim");
+  const simSeed = simRaw !== null && simRaw !== "" && Number.isFinite(Number(simRaw)) ? Number(simRaw) : 1;
   const sim = createSimulatedRadio({
-    seed: Number(params.get("sim")) || 1,
+    seed: simSeed,
     canScan: params.get("scan") !== "off"   // ?sim&scan=off: Chrome without the flag, picker only
   });
   window.__sim = sim.control;     // driven by the end-to-end suite and by curious humans
@@ -114,6 +116,12 @@ let scanMode = "scan";
 
 /** @type {Map<string, Subscription>} hand-picked devices being watched */
 const watches = new Map();
+/** @type {Set<string>} device ids with an in-flight watch() call */
+const pendingWatches = new Set();
+let picking = false;
+/** @type {Map<string, { at: number, source: "scan" | "picker" }>} */
+const lastIngest = new Map();
+const CROSS_SOURCE_DEDUP_MS = 50;
 
 /** @type {HuntSession | null} */
 let hunt = null;
@@ -147,12 +155,24 @@ function ingest(ad, source){
   if(source === "scan"){ diag.scanAdverts++; heardThisScan++; }
   else diag.pickAdverts++;
 
+  const prev = lastIngest.get(ad.id);
+  if(prev && prev.source !== source && Math.abs(ad.at - prev.at) <= CROSS_SOURCE_DEDUP_MS) return;
+  lastIngest.set(ad.id, { at: ad.at, source });
+
   const rec = store.observe(ad);
   if(hunt && hunt.id === rec.id && rec.ema != null){
     hunt.feed(rec.ema, rec.txPower, ad.at);
     invalidate("hunt");
   }
   invalidate("list");
+}
+
+/**
+ * @param {number} now
+ * @param {string | null} [keep]
+ */
+function pruneStore(now, keep = null){
+  for(const id of store.prune(now, keep)) lastIngest.delete(id);
 }
 
 /* ============================================================
@@ -173,7 +193,7 @@ function flush(){
   framePending = false;
   const now = Date.now();
   if(dirty.list && !hunt){
-    store.prune(now);
+    pruneStore(now);
     const { rows, total } = store.view(listFilter);
     listView.render(rows, total, listFilter.query.trim() !== "" || listFilter.namedOnly, now);
   }
@@ -182,7 +202,7 @@ function flush(){
     huntView.drawTrace(hunt.history, now);
   }
   dirty.list = dirty.hunt = false;
-  diagnostics?.render();
+  if(!hunt) diagnostics?.render();
 }
 
 /** Status lamp is derived from state, never set piecemeal. */
@@ -206,7 +226,7 @@ function hint(text){ setText(el.hint, text); }
 function noteError(where, err){
   const e = RadioError.from(err);
   diag.lastError = { where, code: e.code, message: e.message };
-  diagnostics?.render();
+  if(!hunt) diagnostics?.render();
   return e;
 }
 
@@ -263,6 +283,9 @@ function stopScan(){
    Acquisition: hand-picked device
    ============================================================ */
 async function pickOne(){
+  if(picking) return;
+  picking = true;
+
   const namePrefix = listFilter.query.trim();
   // Set before the chooser opens, so an empty chooser reads as "my filter did that".
   if(namePrefix) hint(`Picker is showing names starting with "${namePrefix}".`);
@@ -274,26 +297,40 @@ async function pickOne(){
     const message = pickFailureMessage(noteError("picker", err).code);
     if(message) hint(message);
     return;
+  }finally{
+    picking = false;
   }
 
-  if(watches.has(device.id)){
+  if(watches.has(device.id) || pendingWatches.has(device.id)){
     hint("Already on the list.");
     return;
   }
 
-  const wasKnown = store.get(device.id) != null;
+  const prev = store.get(device.id);
+  const wasKnown = prev != null;
+  const wasPinned = prev?.pinned ?? false;
   store.pin(device.id, device.name);
   invalidate("list");
 
+  pendingWatches.add(device.id);
   try{
-    watches.set(device.id, await device.watch(ad => ingest(ad, "picker")));
+    const sub = await device.watch(ad => ingest(ad, "picker"));
+    watches.get(device.id)?.stop();
+    watches.set(device.id, sub);
   }catch(err){
     // Roll back, so a device we can't hear doesn't sit on the list forever as "waiting".
-    if(!wasKnown && hunt?.id !== device.id) store.forget(device.id);
+    if(!wasKnown && hunt?.id !== device.id){
+      store.forget(device.id);
+      lastIngest.delete(device.id);
+    }else if(!wasPinned){
+      store.unpin(device.id);
+    }
     invalidate("list");
     const message = pickFailureMessage(noteError("picker", err).code);
     if(message) hint(message);
     return;
+  }finally{
+    pendingWatches.delete(device.id);
   }
 
   refreshStatus();
@@ -308,11 +345,14 @@ function enterHunt(id){
   const rec = store.get(id);
   if(!rec) return;
 
+  const now = Date.now();
   hunt = new HuntSession(id);
   if(rec.ema != null) hunt.feed(rec.ema, rec.txPower, rec.lastSeen);
 
   huntView.show(rec.name);
+  huntView.paint(hunt.readout(now));
   showView("hunt");
+  huntView.drawTrace(hunt.history, now);
   clicks.unlock();                           // we are inside the tap that chose the target
   void wakeLock.acquire();
   metronome.start();
@@ -352,19 +392,19 @@ el.btnNamed.addEventListener("click", () => {
 el.btnBack.addEventListener("click", leaveHunt);
 el.btnSound.addEventListener("click", () => {
   clicks.sound = !clicks.sound;
-  el.btnSound.setAttribute("aria-pressed", String(clicks.sound));
+  el.btnSound.dataset.on = String(clicks.sound);
   setText(el.btnSound, clicks.sound ? "Sound on" : "Sound off");
   if(clicks.sound) clicks.unlock();
 });
 el.btnBuzz.addEventListener("click", () => {
   clicks.buzz = !clicks.buzz;
-  el.btnBuzz.setAttribute("aria-pressed", String(clicks.buzz));
+  el.btnBuzz.dataset.on = String(clicks.buzz);
   setText(el.btnBuzz, clicks.buzz ? "Buzz on" : "Buzz off");
 });
 
 document.addEventListener("visibilitychange", () => {
   if(document.hidden){ metronome.stop(); return; }
-  if(hunt){ metronome.start(); void wakeLock.reacquire(); }
+  if(hunt){ clicks.unlock(); metronome.start(); void wakeLock.reacquire(); }
   invalidate(hunt ? "hunt" : "list");
 });
 window.addEventListener("resize", () => invalidate("hunt"));
@@ -402,7 +442,7 @@ const diagnostics = DEBUG ? createDiagnosticsPanel({
 diagnostics?.render();
 setInterval(() => {
   // Not only on list paints: a long hunt, or a hidden tab with no frames, must stay bounded too.
-  store.prune(Date.now(), hunt?.id);
+  pruneStore(Date.now(), hunt?.id);
   invalidate(hunt ? "hunt" : "list");
 }, LIST_REFRESH_MS);
 
