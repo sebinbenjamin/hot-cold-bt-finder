@@ -4,7 +4,7 @@
    same log-distance model the app inverts, plus Gaussian noise, so the instrument behaves as it
    would in the field. Nothing here is loaded unless ?sim is in the URL. */
 
-import { RadioError } from "./radio.js";
+import { RadioError, subscription } from "./radio.js";
 import { PATH_LOSS, TX_POWER } from "../config.js";
 
 /** @typedef {import("./radio.js").Radio} Radio */
@@ -48,6 +48,7 @@ const MIN_METRES = 0.3, MAX_METRES = 40;
  * @property {(id: string) => void} release                       resume drifting
  * @property {(id: string, silent: boolean) => void} setSilent
  * @property {(db: number) => void} setNoise
+ * @property {(code: string) => void} failNextScan  the next scan() rejects with this RadioError code
  * @property {() => void} tick                                    advance one step by hand
  */
 
@@ -58,6 +59,7 @@ const MIN_METRES = 0.3, MAX_METRES = 40;
  * @param {number} [opts.intervalMs] advert period; 0 means only control.tick() advances
  * @param {number} [opts.noiseDb]    standard deviation of RSSI noise
  * @param {number} [opts.drift]      per-step log-normal distance drift
+ * @param {boolean} [opts.canScan]   false mimics Chrome without the flag: picker path only
  * @param {() => number} [opts.now]
  * @returns {Radio & { control: SimControl }}
  */
@@ -67,6 +69,7 @@ export function createSimulatedRadio({
   intervalMs = 125,
   noiseDb = 2.5,
   drift = 0.02,
+  canScan = true,
   now = Date.now
 } = {}){
   const random = mulberry32(seed);
@@ -122,9 +125,11 @@ export function createSimulatedRadio({
   const subscribe = (set, fn) => {
     set.add(fn);
     sync();
-    let active = true;
-    return { stop(){ if(!active) return; active = false; set.delete(fn); sync(); } };
+    return subscription(() => { set.delete(fn); sync(); });
   };
+
+  /** @type {string | null} the next scan() rejects with this RadioError code */
+  let failNextScan = null;
 
   /** @param {string} id */
   const get = id => {
@@ -137,10 +142,16 @@ export function createSimulatedRadio({
     kind: "simulated",
 
     async capabilities(){
-      return { hasBluetooth: true, available: true, canScan: true, canWatch: true };
+      return { hasBluetooth: true, available: true, canScan, canWatch: true };
     },
 
     async scan(onAdvert){
+      if(!canScan) throw new RadioError("NotSupportedError", "Simulated scanning is switched off.");
+      if(failNextScan){
+        const code = failNextScan;
+        failNextScan = null;
+        throw new RadioError(code, `Simulated ${code}.`);
+      }
       return subscribe(scanners, onAdvert);
     },
 
@@ -170,6 +181,7 @@ export function createSimulatedRadio({
       release(id){ get(id).held = false; },
       setSilent(id, silent){ get(id).silent = silent; },
       setNoise(db){ noiseDb = Math.max(0, db); },
+      failNextScan(code){ failNextScan = code; },
       tick
     }
   };

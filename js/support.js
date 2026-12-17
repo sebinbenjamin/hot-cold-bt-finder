@@ -56,8 +56,10 @@ export function assessSupport(env){
   if(env.available === false) return { ok: false, message: "Bluetooth is off. Switch it on and reload." };
 
   if(env.simulated){
-    return { ok: true, mode: "scan", scanLabel: "Start scan",
-             message: "Simulated radio. These devices are synthetic — drop ?sim from the address for real Bluetooth." };
+    const message = "Simulated radio. These devices are synthetic — drop ?sim from the address for real Bluetooth.";
+    return env.canScan
+      ? { ok: true, mode: "scan", scanLabel: "Start scan", message }
+      : { ok: true, mode: "picker", scanLabel: "Use picker instead", message };
   }
   if(!env.canScan){
     return { ok: true, mode: "picker", scanLabel: "Use picker instead",

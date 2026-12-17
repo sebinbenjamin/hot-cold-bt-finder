@@ -64,9 +64,11 @@ describe("assessSupport", () => {
   });
 
   it("names the simulator so synthetic devices are never mistaken for real ones", () => {
-    const s = assessSupport({ ...good, canScan: false, platform: "windows", simulated: true });
-    assert.ok(s.ok && s.mode === "scan");
-    assert.match(s.message, /Simulated/);
+    for(const [canScan, mode] of /** @type {const} */ ([[true, "scan"], [false, "picker"]])){
+      const s = assessSupport({ ...good, canScan, platform: "windows", simulated: true });
+      assert.ok(s.ok && s.mode === mode);
+      assert.match(s.message, /Simulated/);
+    }
   });
 });
 

@@ -92,6 +92,39 @@ test.describe("device list", () => {
   });
 });
 
+test.describe("failure paths", () => {
+  test("without scanning, the scan button becomes the picker", async ({ page }) => {
+    await openSim(page, "&scan=off");
+    const scan = page.getByRole("button", { name: "Use picker instead" });
+    await expect(scan).toBeEnabled();
+    await scan.click();
+    await expect(page.locator("#statusText")).toHaveText("Watching 1");
+    await page.clock.runFor(500);
+    await expect(deviceRows(page)).toHaveCount(1);
+  });
+
+  test("a scan that hears nothing says what to try next", async ({ page }) => {
+    await openSim(page);
+    await page.evaluate(() => window.__sim?.devices().forEach(d => window.__sim?.setSilent(d.id, true)));
+    await startScan(page);
+    await expect(page.locator("#hint")).toHaveText("Listening. Strongest first.");
+    await page.clock.runFor(7000);
+    await expect(page.locator("#hint")).toHaveText(/^Nothing coming through\./);
+  });
+
+  test("a refused scan shows the fix, not the raw error, and can be retried", async ({ page }) => {
+    await openSim(page);
+    await page.evaluate(() => window.__sim?.failNextScan("NotAllowedError"));
+    await page.getByRole("button", { name: "Start scan" }).click();
+    await expect(page.locator("#hint")).toHaveText("Permission refused. Tap Start scan and choose Allow.");
+    await expect(page.locator("#statusText")).toHaveText("Idle");
+    await expect(page.locator("body")).not.toContainText("NotAllowedError");
+
+    await startScan(page);
+    await expect(deviceRows(page)).toHaveCount(6);
+  });
+});
+
 test.describe("hunt", () => {
   test("walking towards the target reads warmer, away reads colder, silence reads lost", async ({ page }) => {
     await openSim(page);

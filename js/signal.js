@@ -55,6 +55,15 @@ export function describeDistance(metres){
 }
 
 /**
+ * The distance line as shown under the list rows and the hunt readout.
+ * @param {number} rssi dBm
+ * @param {number | null | undefined} txPower
+ */
+export function distanceText(rssi, txPower){
+  return `${describeDistance(estimateMetres(rssi, txPower))} away`;
+}
+
+/**
  * Warmer/colder is the slope of the smoothed line: the latest sample against the oldest one
  * still inside the window, with a deadband so noise reads as "steady".
  * @param {readonly Sample[]} history oldest first

@@ -2,7 +2,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { DeviceStore, isSilent } from "../../js/device-store.js";
-import { DEVICE_TTL_MS } from "../../js/config.js";
+import { DEVICE_TTL_MS, MAX_DEVICES } from "../../js/config.js";
 
 /**
  * @param {string} id
@@ -83,6 +83,19 @@ describe("DeviceStore.prune", () => {
     s.observe(ad("target", -60, 0));
     assert.deepEqual(s.prune(DEVICE_TTL_MS * 10, "target"), []);
     assert.equal(s.size, 2);
+  });
+});
+
+describe("DeviceStore.prune under a flood of addresses", () => {
+  it("keeps the most recently heard MAX_DEVICES, plus pinned devices and the target", () => {
+    const s = new DeviceStore();
+    s.pin("pinned", "");
+    s.observe(ad("target", -60, 0));
+    for(let i = 0; i < MAX_DEVICES + 50; i++) s.observe(ad(`flood-${i}`, -60, 1 + i));
+    const removed = s.prune(MAX_DEVICES + 51, "target");
+    assert.deepEqual(removed, Array.from({ length: 50 }, (_, i) => `flood-${i}`));
+    assert.equal(s.size, MAX_DEVICES + 2);
+    assert.ok(s.get("pinned") && s.get("target"));
   });
 });
 

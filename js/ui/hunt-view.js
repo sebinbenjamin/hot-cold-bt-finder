@@ -3,6 +3,7 @@
    HuntSession and owns no state of its own beyond the DOM. */
 
 import { strength } from "../signal.js";
+import { displayName } from "../device-store.js";
 import { HISTORY_SPAN_MS } from "../config.js";
 import { setText } from "./dom.js";
 
@@ -37,8 +38,11 @@ export function createHuntView(els){
 
   /** @param {string} name */
   function show(name){
-    setText(els.name, name || "Unnamed device");
+    setText(els.name, displayName(name));
   }
+
+  /** Land keyboard and screen-reader users on the target's name. */
+  function focus(){ els.name.focus({ preventScroll: true }); }
 
   /** @param {Readout} r */
   function paint(r){
@@ -93,7 +97,7 @@ export function createHuntView(els){
     g.stroke();
   }
 
-  return { show, paint, drawTrace };
+  return { show, focus, paint, drawTrace };
 }
 
 /** @param {SVGGElement} g */

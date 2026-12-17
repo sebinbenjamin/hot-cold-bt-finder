@@ -49,6 +49,15 @@ describe("HuntSession", () => {
     assert.equal(r.p, 0);
   });
 
+  it("is live only between the first reading and going lost", () => {
+    const h = new HuntSession("x");
+    assert.equal(h.isLive(0), false);
+    assert.equal(h.pace(0), 0);
+    h.feed(-60, null, 0);
+    assert.equal(h.isLive(TARGET_LOST_MS), true);
+    assert.equal(h.isLive(TARGET_LOST_MS + 1), false);
+  });
+
   it("uses the advertised txPower for distance", () => {
     const h = new HuntSession("x");
     h.feed(-40, -40, 0);

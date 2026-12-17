@@ -3,7 +3,7 @@
    through observe(), so signal handling exists exactly once. */
 
 import { smooth } from "./signal.js";
-import { DEVICE_TTL_MS } from "./config.js";
+import { DEVICE_TTL_MS, MAX_DEVICES } from "./config.js";
 
 /**
  * A normalised advertisement, whichever radio produced it.
@@ -63,19 +63,22 @@ export class DeviceStore {
   forget(id){ return this.#devices.delete(id); }
 
   /**
-   * Drop unpinned devices that have been silent too long.
+   * Drop unpinned devices that have been silent too long, then the longest-silent ones beyond
+   * MAX_DEVICES. Anyone nearby can advertise under endless addresses, so the map needs a ceiling
+   * as well as an expiry.
    * @param {number} now
    * @param {string | null} keep an id to retain regardless, i.e. the hunt target
    * @returns {string[]} removed ids
    */
   prune(now, keep = null){
-    const removed = [];
-    for(const [id, d] of this.#devices){
-      if(!d.pinned && id !== keep && now - d.lastSeen > DEVICE_TTL_MS){
-        this.#devices.delete(id);
-        removed.push(id);
-      }
-    }
+    const removable = [...this.#devices.values()].filter(d => !d.pinned && d.id !== keep);
+    const expired = removable.filter(d => now - d.lastSeen > DEVICE_TTL_MS);
+    const live = removable.filter(d => now - d.lastSeen <= DEVICE_TTL_MS);
+    const excess = live.length > MAX_DEVICES
+      ? live.sort((a, b) => a.lastSeen - b.lastSeen).slice(0, live.length - MAX_DEVICES)
+      : [];
+    const removed = [...expired, ...excess].map(d => d.id);
+    removed.forEach(id => this.#devices.delete(id));
     return removed;
   }
 
@@ -105,6 +108,14 @@ export class DeviceStore {
     this.#devices.set(id, d);
     return d;
   }
+}
+
+/**
+ * The name to show: devices that never advertised one get a placeholder, never their id.
+ * @param {string} name
+ */
+export function displayName(name){
+  return name || "Unnamed device";
 }
 
 /**

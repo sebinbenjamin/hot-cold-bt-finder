@@ -63,6 +63,15 @@ describe("capabilities", () => {
     assert.deepEqual(caps, { hasBluetooth: true, available: true, canScan: true, canWatch: true });
   });
 
+  it("gives up on a getAvailability that never answers, so startup never stalls", async () => {
+    const bt = new FakeBluetooth();
+    bt.getAvailability = () => new Promise(() => {});
+    const caps = await radioFor(bt, { availabilityTimeoutMs: 5 }).capabilities();
+    assert.equal(caps.available, null);
+    assert.ok(caps.error instanceof RadioError && caps.error.code === "AvailabilityTimeout");
+    assert.equal(caps.canScan, true);
+  });
+
   it("keeps a getAvailability failure for diagnostics instead of throwing", async () => {
     const bt = new FakeBluetooth();
     bt.getAvailability = async () => { throw new Error("adapter wedged"); };

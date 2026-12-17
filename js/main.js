@@ -42,7 +42,10 @@ let radio;
 if(SIM){
   // Loaded on demand: the simulator never ships to a real session.
   const { createSimulatedRadio } = await import("./radio/simulated.js");
-  const sim = createSimulatedRadio({ seed: Number(params.get("sim")) || 1 });
+  const sim = createSimulatedRadio({
+    seed: Number(params.get("sim")) || 1,
+    canScan: params.get("scan") !== "off"   // ?sim&scan=off: Chrome without the flag, picker only
+  });
   window.__sim = sim.control;     // driven by the end-to-end suite and by curious humans
   radio = sim;
 }else{
@@ -95,7 +98,8 @@ const store = new DeviceStore();
 const clicks = new ClickTrack();
 const wakeLock = createWakeLock();
 
-const ui = { query: "", namedOnly: false };
+/** @type {Required<import("./device-store.js").ListFilter>} */
+const listFilter = { query: "", namedOnly: false };
 
 /** @type {"idle" | "starting" | "running"} */
 let scanPhase = "idle";
@@ -117,7 +121,7 @@ let hunt = null;
 const metronome = new Metronome(() => {
   const now = Date.now();
   invalidate("hunt");                       // keeps "Lost it" current with no adverts arriving
-  if(!hunt || hunt.history.length === 0 || hunt.isLost(now)) return 0;
+  if(!hunt?.isLive(now)) return 0;
   const p = hunt.pace(now);
   clicks.click(p);
   return p;
@@ -170,8 +174,8 @@ function flush(){
   const now = Date.now();
   if(dirty.list && !hunt){
     store.prune(now);
-    const { rows, total } = store.view(ui);
-    listView.render(rows, total, ui.query.trim() !== "" || ui.namedOnly, now);
+    const { rows, total } = store.view(listFilter);
+    listView.render(rows, total, listFilter.query.trim() !== "" || listFilter.namedOnly, now);
   }
   if(dirty.hunt && hunt){
     huntView.paint(hunt.readout(now));
@@ -259,7 +263,7 @@ function stopScan(){
    Acquisition: hand-picked device
    ============================================================ */
 async function pickOne(){
-  const namePrefix = ui.query.trim();
+  const namePrefix = listFilter.query.trim();
   // Set before the chooser opens, so an empty chooser reads as "my filter did that".
   if(namePrefix) hint(`Picker is showing names starting with "${namePrefix}".`);
 
@@ -287,7 +291,8 @@ async function pickOne(){
     // Roll back, so a device we can't hear doesn't sit on the list forever as "waiting".
     if(!wasKnown && hunt?.id !== device.id) store.forget(device.id);
     invalidate("list");
-    hint(pickFailureMessage(noteError("picker", err).code) ?? "Couldn't watch that device.");
+    const message = pickFailureMessage(noteError("picker", err).code);
+    if(message) hint(message);
     return;
   }
 
@@ -329,7 +334,8 @@ function showView(which){
   el.viewHunt.classList.toggle("active", huntActive);
   window.scrollTo(0, 0);
   // Move focus with the view so keyboard and screen-reader users land somewhere sensible.
-  (huntActive ? byId("targetName", HTMLElement) : el.btnScan).focus({ preventScroll: true });
+  if(huntActive) huntView.focus();
+  else el.btnScan.focus({ preventScroll: true });
 }
 
 /* ============================================================
@@ -337,10 +343,10 @@ function showView(which){
    ============================================================ */
 el.btnScan.addEventListener("click", () => { scanPhase === "running" ? stopScan() : void startScan(); });
 el.btnPick.addEventListener("click", () => void pickOne());
-el.query.addEventListener("input", () => { ui.query = el.query.value; invalidate("list"); });
+el.query.addEventListener("input", () => { listFilter.query = el.query.value; invalidate("list"); });
 el.btnNamed.addEventListener("click", () => {
-  ui.namedOnly = !ui.namedOnly;
-  el.btnNamed.setAttribute("aria-pressed", String(ui.namedOnly));
+  listFilter.namedOnly = !listFilter.namedOnly;
+  el.btnNamed.setAttribute("aria-pressed", String(listFilter.namedOnly));
   invalidate("list");
 });
 el.btnBack.addEventListener("click", leaveHunt);
@@ -394,7 +400,11 @@ const diagnostics = DEBUG ? createDiagnosticsPanel({
    Start
    ============================================================ */
 diagnostics?.render();
-setInterval(() => invalidate(hunt ? "hunt" : "list"), LIST_REFRESH_MS);
+setInterval(() => {
+  // Not only on list paints: a long hunt, or a hidden tab with no frames, must stay bounded too.
+  store.prune(Date.now(), hunt?.id);
+  invalidate(hunt ? "hunt" : "list");
+}, LIST_REFRESH_MS);
 
 diag.caps = await radio.capabilities();
 if(diag.caps.error) noteError("availability", diag.caps.error);

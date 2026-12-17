@@ -2,9 +2,9 @@
 /* Radio backed by the real Web Bluetooth API. Dependencies are injected so the lifecycle rules
    below (listener cleanup, late-scan disposal, error mapping) are unit-tested against a fake. */
 
-import { RadioError } from "./radio.js";
+import { RadioError, subscription } from "./radio.js";
 import { withTimeout } from "../async.js";
-import { SCAN_PERMISSION_TIMEOUT_MS } from "../config.js";
+import { AVAILABILITY_TIMEOUT_MS, SCAN_PERMISSION_TIMEOUT_MS } from "../config.js";
 
 /** @typedef {import("./radio.js").Radio} Radio */
 /** @typedef {import("./radio.js").AdvertListener} AdvertListener */
@@ -16,25 +16,35 @@ import { SCAN_PERMISSION_TIMEOUT_MS } from "../config.js";
  * @param {boolean} [deps.canWatch]               BluetoothDevice.prototype.watchAdvertisements exists
  * @param {() => number} [deps.now]
  * @param {number} [deps.permissionTimeoutMs]
+ * @param {number} [deps.availabilityTimeoutMs]
  * @returns {Radio}
  */
 export function createWebBluetoothRadio({
   bluetooth,
   canWatch = typeof BluetoothDevice !== "undefined" && "watchAdvertisements" in BluetoothDevice.prototype,
   now = Date.now,
-  permissionTimeoutMs = SCAN_PERMISSION_TIMEOUT_MS
+  permissionTimeoutMs = SCAN_PERMISSION_TIMEOUT_MS,
+  availabilityTimeoutMs = AVAILABILITY_TIMEOUT_MS
 }){
-  /** @param {BluetoothAdvertisingEvent} e */
-  const normalise = e => ({
-    id: e.device.id,
-    name: e.device.name || e.name || null,
-    rssi: /** @type {number} */ (e.rssi),
-    txPower: typeof e.txPower === "number" ? e.txPower : null,
-    at: now()
-  });
+  /**
+   * An `advertisementreceived` handler that normalises the event and drops ones without RSSI.
+   * @param {AdvertListener} onAdvert
+   * @returns {(e: Event) => void}
+   */
+  const listenerFor = onAdvert => e => {
+    const ev = /** @type {BluetoothAdvertisingEvent} */ (e);
+    if(typeof ev.rssi !== "number") return;
+    onAdvert({
+      id: ev.device.id,
+      name: ev.device.name || ev.name || null,
+      rssi: ev.rssi,
+      txPower: typeof ev.txPower === "number" ? ev.txPower : null,
+      at: now()
+    });
+  };
 
   /** @returns {Bluetooth} */
-  const require = () => {
+  const requireBluetooth = () => {
     if(!bluetooth) throw new RadioError("Unavailable", "Web Bluetooth is not available in this browser.");
     return bluetooth;
   };
@@ -52,21 +62,20 @@ export function createWebBluetoothRadio({
         canWatch
       };
       if(typeof bluetooth.getAvailability === "function"){
-        try{ caps.available = await bluetooth.getAvailability(); }
-        catch(err){ caps.error = err; }
+        // Bounded: startup waits on this, and an unanswered probe must not lock the buttons.
+        try{
+          caps.available = await withTimeout(bluetooth.getAvailability(), availabilityTimeoutMs,
+            () => new RadioError("AvailabilityTimeout", `getAvailability() did not settle within ${availabilityTimeoutMs} ms.`));
+        }catch(err){ caps.error = err; }
       }
       return caps;
     },
 
     async scan(onAdvert){
-      const bt = require();
+      const bt = requireBluetooth();
       if(typeof bt.requestLEScan !== "function") throw new RadioError("NotSupportedError", "requestLEScan is not exposed.");
 
-      /** @param {Event} e */
-      const listener = e => {
-        const ev = /** @type {BluetoothAdvertisingEvent} */ (e);
-        if(typeof ev.rssi === "number") onAdvert(normalise(ev));
-      };
+      const listener = listenerFor(onAdvert);
       // Attach before requesting: the first adverts can arrive before the promise settles.
       bt.addEventListener("advertisementreceived", listener);
 
@@ -85,19 +94,14 @@ export function createWebBluetoothRadio({
         throw RadioError.from(err);
       }
 
-      let active = true;
-      return {
-        stop(){
-          if(!active) return;
-          active = false;
-          try{ scan.stop(); }catch{ /* already stopped */ }
-          bt.removeEventListener("advertisementreceived", listener);
-        }
-      };
+      return subscription(() => {
+        try{ scan.stop(); }catch{ /* already stopped */ }
+        bt.removeEventListener("advertisementreceived", listener);
+      });
     },
 
     async pick({ namePrefix = "" } = {}){
-      const bt = require();
+      const bt = requireBluetooth();
       /** @type {BluetoothDevice} */
       let device;
       try{
@@ -118,11 +122,7 @@ export function createWebBluetoothRadio({
           if(!canWatch || typeof device.watchAdvertisements !== "function"){
             throw new RadioError("NoSignalApi", "watchAdvertisements is not exposed; the experimental flag is off.");
           }
-          /** @param {Event} e */
-          const listener = e => {
-            const ev = /** @type {BluetoothAdvertisingEvent} */ (e);
-            if(typeof ev.rssi === "number") onAdvert(normalise(ev));
-          };
+          const listener = listenerFor(onAdvert);
           const abort = new AbortController();
           device.addEventListener("advertisementreceived", listener);
           try{
@@ -131,15 +131,10 @@ export function createWebBluetoothRadio({
             device.removeEventListener("advertisementreceived", listener);
             throw RadioError.from(err);
           }
-          let active = true;
-          return {
-            stop(){
-              if(!active) return;
-              active = false;
-              abort.abort();
-              device.removeEventListener("advertisementreceived", listener);
-            }
-          };
+          return subscription(() => {
+            abort.abort();
+            device.removeEventListener("advertisementreceived", listener);
+          });
         }
       };
     }

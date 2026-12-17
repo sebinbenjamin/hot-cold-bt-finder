@@ -97,6 +97,21 @@ describe("simulated radio", () => {
     assert.deepEqual(ids, ["sim-watch", "sim-watch"]);
   });
 
+  it("can mimic Chrome without the flag: no scanning, picker still works", async () => {
+    const radio = manual({ canScan: false });
+    assert.equal((await radio.capabilities()).canScan, false);
+    await assert.rejects(radio.scan(() => {}), e => e instanceof RadioError && e.code === "NotSupportedError");
+    assert.equal((await radio.pick({ namePrefix: "Keys" })).id, "sim-keys");
+  });
+
+  it("fails the next scan on request, then recovers", async () => {
+    const radio = manual();
+    radio.control.failNextScan("NotAllowedError");
+    await assert.rejects(radio.scan(() => {}), e => e instanceof RadioError && e.code === "NotAllowedError");
+    const sub = await radio.scan(() => {});
+    sub.stop();
+  });
+
   it("runs its own timer only while someone listens", async () => {
     let n = 0;
     const radio = createSimulatedRadio({ intervalMs: 5 });

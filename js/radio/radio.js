@@ -38,9 +38,19 @@
  */
 
 /**
+ * Wrap a teardown so stop() is safe to call any number of times.
+ * @param {() => void} teardown
+ * @returns {Subscription}
+ */
+export function subscription(teardown){
+  let active = true;
+  return { stop(){ if(!active) return; active = false; teardown(); } };
+}
+
+/**
  * Every radio failure surfaces as a RadioError whose `code` is either the DOMException name
- * (NotAllowedError, NotFoundError, ...) or one of our own: PermissionTimeout, Cancelled,
- * NoSignalApi, Unavailable. The original error stays on `cause` for diagnostics.
+ * (NotAllowedError, NotFoundError, ...) or one of our own: PermissionTimeout, AvailabilityTimeout,
+ * Cancelled, NoSignalApi, Unavailable. The original error stays on `cause` for diagnostics.
  */
 export class RadioError extends Error {
   /**

@@ -20,7 +20,8 @@ export const CLICK_FASTEST_MS = 90;   // interval at the strongest signal
 
 /* ---- Lifetimes ---- */
 export const DEVICE_TTL_MS = 12000;   // unpinned devices silent this long leave the list
-export const TARGET_LOST_MS = 8000;   // hunt target silent this long reads "Lost it"
+export const MAX_DEVICES = 500;       // unpinned records kept; rotating or forged addresses can't grow it
+export const TARGET_LOST_MS = 8000;  // hunt target silent this long reads "Lost it"
 export const HISTORY_SPAN_MS = 60000; // width of the hunt trace, and how much history is kept
 
 /* ---- Scanning ---- */
@@ -29,6 +30,7 @@ export const HISTORY_SPAN_MS = 60000; // width of the hunt trace, and how much h
    Keep it long enough that only a genuine hang trips it. */
 export const SCAN_PERMISSION_TIMEOUT_MS = 60000;
 export const SCAN_SILENCE_MS = 7000;  // scan running but nothing heard: surface the permission fix
+export const AVAILABILITY_TIMEOUT_MS = 3000; // startup waits on getAvailability(); never forever
 
 /* ---- UI ---- */
 export const LIST_REFRESH_MS = 1500;  // re-render cadence so ages and expiry stay current

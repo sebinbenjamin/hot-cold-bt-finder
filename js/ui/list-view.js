@@ -5,8 +5,8 @@
      the list;
    - rows are real buttons, reachable and operable from the keyboard. */
 
-import { strength, estimateMetres, describeDistance } from "../signal.js";
-import { isSilent } from "../device-store.js";
+import { strength, distanceText } from "../signal.js";
+import { isSilent, displayName } from "../device-store.js";
 import { h, setText } from "./dom.js";
 
 /** @typedef {import("../device-store.js").DeviceRecord} DeviceRecord */
@@ -65,14 +65,14 @@ export function createListView({ list, empty, count }, onSelect){
    */
   function patch(row, d, now){
     const silent = isSilent(d, now);
-    setText(row.name, d.name || "Unnamed device");
+    setText(row.name, displayName(d.name));
     row.name.classList.toggle("anon", !d.name);
     setText(row.dbm, silent || d.ema == null ? "—" : `${Math.round(d.ema)} dBm`);
     const lit = silent || d.ema == null ? 0 : Math.round(strength(d.ema) * SEGMENTS);
     row.segs.forEach((s, i) => s.classList.toggle("lit", i < lit));
     setText(row.meta, d.ema == null ? "waiting for signal"
       : silent ? "gone quiet"
-      : `${describeDistance(estimateMetres(d.ema, d.txPower))} away`);
+      : distanceText(d.ema, d.txPower));
   }
 
   /**

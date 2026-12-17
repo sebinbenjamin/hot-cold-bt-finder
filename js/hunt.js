@@ -2,7 +2,7 @@
 /* One hunt: the target's smoothed history and everything the hunt screen derives from it.
    readout() is a pure projection, so the copy on screen is testable without a DOM. */
 
-import { strength, estimateMetres, describeDistance, trend } from "./signal.js";
+import { strength, distanceText, trend } from "./signal.js";
 import { HISTORY_SPAN_MS, TARGET_LOST_MS } from "./config.js";
 
 /** @typedef {import("./signal.js").Sample} Sample */
@@ -48,18 +48,23 @@ export class HuntSession {
     if(drop) this.#history.splice(0, drop);
   }
 
-  /** @param {number} now */
+  /** Heard before, but not for TARGET_LOST_MS. @param {number} now */
   isLost(now){
     return this.#history.length > 0 && now - this.#lastHeard > TARGET_LOST_MS;
   }
 
+  /** Has a current reading: the click track should be sounding. @param {number} now */
+  isLive(now){
+    return this.#history.length > 0 && !this.isLost(now);
+  }
+
   /**
-   * Strength that drives the click cadence: silent targets click at the slowest pace.
+   * Strength that drives the click cadence; 0 (the slowest pace) unless live.
    * @param {number} now
    */
   pace(now){
     const last = this.#history.at(-1);
-    return !last || this.isLost(now) ? 0 : strength(last.ema);
+    return last && this.isLive(now) ? strength(last.ema) : 0;
   }
 
   /**
@@ -75,7 +80,7 @@ export class HuntSession {
     const base = {
       p: strength(last.ema),
       rssi: String(Math.round(last.ema)),
-      distance: `${describeDistance(estimateMetres(last.ema, this.#txPower))} away`
+      distance: distanceText(last.ema, this.#txPower)
     };
     if(this.isLost(now)){
       return { ...base, state: "lost", p: 0, tone: "neutral",
