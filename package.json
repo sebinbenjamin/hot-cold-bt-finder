@@ -5,11 +5,12 @@
   "description": "Find a Bluetooth device by walking towards it: Web Bluetooth signal meter with a warmer/colder verdict.",
   "type": "module",
   "engines": {
-    "node": ">=24.2"
+    "node": ">=24.2",
+    "npm": ">=11.10"
   },
   "scripts": {
     "start": "node scripts/serve.js",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.browser.json && tsc -p tsconfig.json",
     "test": "node --test \"test/unit/**/*.test.js\"",
     "test:e2e": "playwright test",
     "check": "npm run typecheck && npm test"

@@ -1,0 +1,10 @@
+{
+  // Browser-only type check: no Node globals (process, Buffer, etc.) and full checking of our
+  // ambient declarations in types/.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": [],
+    "skipLibCheck": false
+  },
+  "include": ["js/**/*.js", "types/**/*.d.ts"]
+}

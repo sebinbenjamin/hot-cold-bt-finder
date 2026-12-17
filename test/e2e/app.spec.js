@@ -90,6 +90,51 @@ test.describe("device list", () => {
     await expect(page.locator("#hint")).toHaveText(`Picker is showing names starting with "zzz".`);
     await expect(page.locator("#statusText")).toHaveText("Idle");
   });
+
+  test("picking the same device twice does not duplicate rows", async ({ page }) => {
+    await openSim(page);
+    await page.getByRole("searchbox").fill("Ear");
+    await page.getByRole("button", { name: "Add a device by hand" }).click();
+    await page.clock.runFor(500);
+    await expect(deviceRows(page)).toHaveCount(1);
+    await expect(page.locator("#statusText")).toHaveText("Watching 1");
+
+    await page.getByRole("button", { name: "Add a device by hand" }).click();
+    await page.clock.runFor(100);
+    await expect(page.locator("#hint")).toHaveText("Already on the list.");
+    await expect(deviceRows(page)).toHaveCount(1);
+    await expect(page.locator("#statusText")).toHaveText("Watching 1");
+  });
+
+  test("holds row order while focus is in the list and preserves focus on expiry", async ({ page }) => {
+    await openSim(page);
+    await page.evaluate(() => {
+      window.__sim?.setNoise(0);
+      window.__sim?.setDistance("sim-watch", 1);
+      window.__sim?.setDistance("sim-buds", 5);
+      window.__sim?.setDistance("sim-keys", 10);
+      window.__sim?.setDistance("sim-tv", 15);
+    });
+    await startScan(page);
+    await expect(deviceRows(page).first()).toContainText("Watch");
+
+    const budsRow = deviceRows(page).filter({ hasText: "Earbuds" });
+    await budsRow.focus();
+    await expect(budsRow).toBeFocused();
+
+    await page.evaluate(() => {
+      window.__sim?.setDistance("sim-watch", 25);
+      window.__sim?.setDistance("sim-keys", 0.5);
+    });
+    await page.clock.runFor(2000);
+    await expect(deviceRows(page).first()).toContainText("Watch");
+    await expect(budsRow).toBeFocused();
+
+    await page.evaluate(() => window.__sim?.setSilent("sim-buds", true));
+    await page.clock.runFor(14_000);
+    await expect(budsRow).toHaveCount(0);
+    await expect(page.locator("#list button:focus")).toHaveCount(1);
+  });
 });
 
 test.describe("failure paths", () => {
@@ -184,13 +229,86 @@ test.describe("hunt", () => {
     await expect(page.locator("#viewList")).toBeVisible();
   });
 
+  test("verdict stays stable between packets and turns lost past 8 seconds", async ({ page }) => {
+    await openSim(page);
+    await page.evaluate(() => { window.__sim?.setNoise(0.5); window.__sim?.setDistance("sim-keys", 15); });
+    await startScan(page);
+
+    await deviceRows(page).filter({ hasText: "Keys tag" }).click();
+    await page.clock.runFor(3000);
+
+    for(const m of [12, 9, 6, 4, 3, 2]){
+      await page.evaluate(d => window.__sim?.setDistance("sim-keys", d), m);
+      await page.clock.runFor(400);
+    }
+    await expect(page.locator("#verdictWord")).toHaveText("Warmer");
+
+    await page.evaluate(() => window.__sim?.setSilent("sim-keys", true));
+    await page.clock.runFor(3000);
+    await expect(page.locator("#verdictWord")).toHaveText("Warmer");
+
+    await page.clock.runFor(6000);
+    await expect(page.locator("#verdictWord")).toHaveText("Lost it");
+  });
+
+  test("entering a new hunt does not carry stale state from the previous target", async ({ page }) => {
+    await openSim(page);
+    await page.evaluate(() => {
+      window.__sim?.setNoise(0.5);
+      window.__sim?.setDistance("sim-keys", 15);
+      window.__sim?.add({ id: "sim-quiet", name: "Quiet tag", metres: 5 });
+      window.__sim?.setSilent("sim-quiet", true);
+    });
+    await startScan(page);
+
+    await deviceRows(page).filter({ hasText: "Keys tag" }).click();
+    await page.clock.runFor(3000);
+    for(const m of [12, 9, 6, 4, 3, 2]){
+      await page.evaluate(d => window.__sim?.setDistance("sim-keys", d), m);
+      await page.clock.runFor(400);
+    }
+    await expect(page.locator("#verdictWord")).toHaveText("Warmer");
+
+    await page.getByRole("button", { name: "Back to list" }).click();
+    await page.clock.runFor(50);
+
+    await page.getByRole("searchbox").fill("Quiet");
+    await page.getByRole("button", { name: "Add a device by hand" }).click();
+    await page.clock.runFor(50);
+    await deviceRows(page).filter({ hasText: "Quiet tag" }).click();
+
+    await expect(page.locator("#targetName")).toHaveText("Quiet tag");
+    await expect(page.locator("#rssiVal")).toHaveText("--");
+    await expect(page.locator("#distVal")).toHaveText("waiting for a signal");
+    await expect(page.locator("#verdictWord")).toHaveText("Hold still");
+    await expect(page.locator("#verdictWhy")).toHaveText("Waiting for the first reading");
+    await expect(page.locator("#verdict")).not.toHaveClass(/\b(warmer|colder)\b/);
+  });
+
   test("sound and buzz toggles report their state", async ({ page }) => {
     await openSim(page);
     await startScan(page);
     await deviceRows(page).first().click();
-    const sound = page.getByRole("button", { name: "Sound on" });
+
+    const sound = page.locator("#btnSound");
+    await expect(sound).toHaveText("Sound on");
+    await expect(sound).toHaveAttribute("data-on", "true");
     await sound.click();
-    await expect(page.getByRole("button", { name: "Sound off" })).toHaveAttribute("aria-pressed", "false");
+    await expect(sound).toHaveText("Sound off");
+    await expect(sound).toHaveAttribute("data-on", "false");
+    await sound.click();
+    await expect(sound).toHaveText("Sound on");
+    await expect(sound).toHaveAttribute("data-on", "true");
+
+    const buzz = page.locator("#btnBuzz");
+    await expect(buzz).toHaveText("Buzz on");
+    await expect(buzz).toHaveAttribute("data-on", "true");
+    await buzz.click();
+    await expect(buzz).toHaveText("Buzz off");
+    await expect(buzz).toHaveAttribute("data-on", "false");
+    await buzz.click();
+    await expect(buzz).toHaveText("Buzz on");
+    await expect(buzz).toHaveAttribute("data-on", "true");
   });
 });
 
@@ -208,5 +326,21 @@ test.describe("diagnostics", () => {
     await expect(rows).toContainText("simulated");
     await expect(rows.locator(".dbg-row", { hasText: /^adverts/ })).toContainText(/scan=[1-9]\d*/);
     await expect(rows.locator(".dbg-row", { hasText: /^last error/ })).toContainText("none");
+  });
+
+  test("falls back to a selectable textarea when clipboard copy fails", async ({ page }) => {
+    await openSim(page, "&debug");
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: () => Promise.reject(new DOMException("denied", "NotAllowedError")) },
+        configurable: true
+      });
+    });
+    await page.getByRole("button", { name: "Copy diagnostics" }).click();
+    const text = page.locator("#dbgText");
+    await expect(text).toBeVisible();
+    await expect(text).toHaveValue(/radio: simulated/);
+    await expect(text).toHaveValue(/adverts: scan=0 picker=0/);
+    await expect(page.locator("#btnCopyDiag")).toHaveText("Copy blocked — select the text below");
   });
 });

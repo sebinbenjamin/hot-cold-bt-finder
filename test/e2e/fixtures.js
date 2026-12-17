@@ -31,6 +31,7 @@ export async function openSim(page, query = ""){
   await page.clock.install({ time: new Date("2026-01-01T09:00:00Z") });
   await page.goto(`./?sim${query}`);
   await expect(page.locator("html")).toHaveAttribute("data-ready", "true");
+  await page.clock.pauseAt(new Date("2026-01-01T09:01:00Z"));
 }
 
 /**

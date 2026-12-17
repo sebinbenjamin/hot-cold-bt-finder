@@ -66,14 +66,15 @@ test("inline script and inline handlers in the page do not run", async ({ page }
 
   await page.locator("#inline-handler").dispatchEvent("click");
 
+  await expect.poll(() => page.evaluate(() => /** @type {string[]} */ (/** @type {any} */ (window).__violations)))
+    .toEqual(expect.arrayContaining(["script-src-elem", "script-src-attr"]));
+
   const result = await page.evaluate(() => ({
     script: "__inlineScript" in window,
-    handler: "__inlineHandler" in window,
-    violations: /** @type {string[]} */ (/** @type {any} */ (window).__violations)
+    handler: "__inlineHandler" in window
   }));
   expect(result.script, "inline <script> ran").toBe(false);
   expect(result.handler, "inline onclick ran").toBe(false);
-  expect(result.violations).toEqual(expect.arrayContaining(["script-src-elem", "script-src-attr"]));
 });
 
 test("the page cannot send data anywhere", async ({ page }) => {
@@ -82,11 +83,25 @@ test("the page cannot send data anywhere", async ({ page }) => {
   expect(outcome).toBe("blocked");
 });
 
-test("both typefaces load from our own origin", async ({ page }) => {
+test("both typefaces load from our own origin", async ({ page, baseURL }) => {
+  const origin = new URL(baseURL ?? "").origin;
+  /** @type {string[]} */
+  const foreign = [];
+  page.on("request", req => {
+    if(new URL(req.url()).origin !== origin) foreign.push(req.url());
+  });
   await open(page);
-  for(const font of [`600 16px "Barlow Condensed"`, `400 16px "IBM Plex Mono"`]){
+  const fonts = [
+    `400 16px "Barlow Condensed"`,
+    `500 16px "Barlow Condensed"`,
+    `600 16px "Barlow Condensed"`,
+    `400 16px "IBM Plex Mono"`,
+    `600 16px "IBM Plex Mono"`
+  ];
+  for(const font of fonts){
     const statuses = await page.evaluate(
       f => document.fonts.load(f).then(faces => faces.map(face => face.status)), font);
     expect(statuses, font).toEqual(["loaded"]);
   }
+  expect(foreign, "third-party requests").toEqual([]);
 });
