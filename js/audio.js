@@ -12,14 +12,22 @@ export class ClickTrack {
 
   /** Browsers only start audio from a user gesture: call this from one. */
   unlock(){
-    if(!this.#ctx && typeof AudioContext === "function") this.#ctx = new AudioContext();
-    if(this.#ctx?.state === "suspended") this.#ctx.resume().catch(() => {});
+    try{
+      if(!this.#ctx && typeof AudioContext === "function") this.#ctx = new AudioContext();
+      if(this.#ctx?.state === "suspended") this.#ctx.resume().catch(() => {});
+    }catch{ /* Audio is optional. A later gesture can try again. */ }
   }
 
   /** @param {number} p strength 0..1: higher is a brighter, longer click */
   click(p){
+    p = Number.isFinite(p) ? p : 0;
+    if(this.buzz){
+      try{ navigator.vibrate?.(14 + Math.round(p * 22)); }
+      catch{ /* Vibration may be blocked independently of sound. */ }
+    }
     const ctx = this.#ctx;
-    if(this.sound && ctx){
+    if(!this.sound || ctx?.state !== "running") return;
+    try{
       const t = ctx.currentTime;
       const osc = ctx.createOscillator(), gain = ctx.createGain();
       osc.type = "square";
@@ -30,8 +38,7 @@ export class ClickTrack {
       osc.connect(gain).connect(ctx.destination);
       osc.start(t);
       osc.stop(t + 0.06);
-    }
-    if(this.buzz && typeof navigator.vibrate === "function") navigator.vibrate(14 + Math.round(p * 22));
+    }catch{ /* A failed click must not stop the metronome. */ }
   }
 }
 
@@ -48,9 +55,12 @@ export class Metronome {
   get running(){ return this.#timer != null; }
 
   start(){
-    this.stop();
+    if(this.running) return;
     const step = () => {
-      const p = this.#beat();
+      this.#timer = null;
+      let p;
+      try{ p = this.#beat(); }
+      catch{ return; } // Stop cleanly so a later start can recover.
       this.#timer = setTimeout(step, clickInterval(p));
     };
     step();

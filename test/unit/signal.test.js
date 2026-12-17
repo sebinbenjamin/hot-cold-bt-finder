@@ -12,6 +12,19 @@ function series(/** @type {number[]} */ values, now = 10_000, stepMs = 200){
   return values.map((ema, i) => ({ t: now - (values.length - 1 - i) * stepMs, ema }));
 }
 
+it("keeps non-finite inputs out of the gauge, distance and cadence", () => {
+  for(const bad of [NaN, Infinity, -Infinity]){
+    assert.equal(smooth(null, bad), RSSI_MIN);
+    assert.equal(smooth(-60, bad), -60);
+    assert.equal(smooth(bad, -60), -60);
+    assert.equal(smooth(-60, -70, bad), smooth(-60, -70));
+    assert.equal(strength(bad), 0);
+    assert.equal(estimateMetres(TX_POWER, bad), 1);
+    assert.equal(estimateMetres(bad, null), estimateMetres(RSSI_MIN, null));
+    assert.equal(clickInterval(bad), CLICK_SLOWEST_MS);
+  }
+});
+
 describe("smooth", () => {
   it("seeds from the first sample", () => assert.equal(smooth(null, -70), -70));
   it("moves a fraction alpha towards the sample", () => assert.equal(smooth(-80, -60, 0.25), -75));
@@ -86,6 +99,11 @@ describe("trend", () => {
     const old = series([-95, -95, -95], now - TREND_WINDOW_MS - 5000);
     const recent = series([-60, -60, -60, -60, -60, -60], now);
     assert.equal(trend([...old, ...recent], now).kind, "steady");
+  });
+
+  it("settles when only the latest reading falls inside the window", () => {
+    const slow = series(Array(TREND_MIN_SAMPLES).fill(-70), now, TREND_WINDOW_MS + 1);
+    assert.deepEqual(trend(slow, now), { kind: "settling" });
   });
 
   it("settles when every sample is older than the window", () => {

@@ -39,6 +39,17 @@ describe("withTimeout", () => {
     await assert.rejects(p, /too slow/);
   });
 
+  it("handles a late rejection after reporting the timeout", async () => {
+    const d = deferred();
+    const dispose = mock.fn();
+    const p = withTimeout(d.promise, 1000, () => new Error("too slow"), dispose);
+    mock.timers.tick(1000);
+    await assert.rejects(p, /too slow/);
+    d.reject(new Error("late rejection"));
+    await flush();
+    assert.equal(dispose.mock.callCount(), 0);
+  });
+
   it("disposes a value that arrives after the deadline", async () => {
     const d = deferred();
     const dispose = mock.fn();

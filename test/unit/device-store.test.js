@@ -13,6 +13,25 @@ import { DEVICE_TTL_MS, MAX_DEVICES } from "../../js/config.js";
 const ad = (id, rssi, at, extra = {}) => ({ id, rssi, at, ...extra });
 
 describe("DeviceStore.observe", () => {
+  it("ignores invalid readings and preserves the last finite transmit power", () => {
+    const s = new DeviceStore();
+    s.observe(ad("bad", NaN, 1));
+    assert.equal(s.size, 0);
+    const d = s.observe(ad("a", -60, 1, { txPower: -55 }));
+    const before = { ...d };
+    s.observe(ad("a", Infinity, 2, { txPower: -40 }));
+    assert.deepEqual(d, before);
+    s.observe(ad("a", -70, 3, { txPower: NaN }));
+    assert.equal(d.txPower, -55);
+  });
+
+  it("bounds a flood even when the prune timer is throttled", () => {
+    const s = new DeviceStore();
+    for(let i = 0; i <= 2 * MAX_DEVICES; i++) s.observe(ad(String(i), -60, i));
+    assert.equal(s.size, MAX_DEVICES);
+    assert.ok(s.get(String(2 * MAX_DEVICES)));
+  });
+
   it("creates a record on first sight", () => {
     const s = new DeviceStore();
     const d = s.observe(ad("a", -60, 1, { name: "Tag", txPower: -50 }));
@@ -44,6 +63,16 @@ describe("DeviceStore.observe", () => {
 });
 
 describe("DeviceStore.pin / forget", () => {
+  it("unpins without losing the reading and tolerates missing ids", () => {
+    const s = new DeviceStore();
+    s.observe(ad("a", -60, 1));
+    s.pin("a", "Tag");
+    s.unpin("a");
+    s.unpin("missing");
+    assert.equal(s.get("a")?.pinned, false);
+    assert.equal(s.get("a")?.ema, -60);
+  });
+
   it("pins a device that has not been heard yet", () => {
     const s = new DeviceStore();
     const d = s.pin("p", "Picked");

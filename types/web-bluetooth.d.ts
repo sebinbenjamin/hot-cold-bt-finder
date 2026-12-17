@@ -33,7 +33,7 @@ interface WatchAdvertisementsOptions {
 
 interface BluetoothDevice extends EventTarget {
   readonly id: string;
-  readonly name?: string;
+  readonly name?: string | null;
   watchAdvertisements?(options?: WatchAdvertisementsOptions): Promise<void>;
   readonly watchingAdvertisements?: boolean;
 }
@@ -44,9 +44,9 @@ declare var BluetoothDevice: {
 
 interface BluetoothAdvertisingEvent extends Event {
   readonly device: BluetoothDevice;
-  readonly name?: string;
-  readonly rssi?: number;
-  readonly txPower?: number;
+  readonly name?: string | null;
+  readonly rssi?: number | null;
+  readonly txPower?: number | null;
 }
 
 interface Bluetooth extends EventTarget {

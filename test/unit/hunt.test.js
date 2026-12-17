@@ -2,7 +2,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { HuntSession } from "../../js/hunt.js";
-import { HISTORY_SPAN_MS, TARGET_LOST_MS } from "../../js/config.js";
+import { HISTORY_MAX_SAMPLES, HISTORY_SPAN_MS, TARGET_LOST_MS } from "../../js/config.js";
 
 describe("HuntSession", () => {
   it("waits for a first reading", () => {
@@ -27,6 +27,7 @@ describe("HuntSession", () => {
     const r = h.readout(1000);
     assert.equal(r.tone, "warmer");
     assert.equal(r.word, "Warmer");
+    assert.deepEqual(h.readout(1000 + TARGET_LOST_MS - 1), r);
     assert.match(r.why, /^Up 10\.0 dB/);
   });
 
@@ -34,6 +35,7 @@ describe("HuntSession", () => {
     const h = new HuntSession("x");
     [-60, -62, -64, -66, -68, -70].forEach((v, i) => h.feed(v, null, i * 200));
     assert.equal(h.readout(1000).word, "Colder");
+    assert.deepEqual(h.readout(1000 + TARGET_LOST_MS - 1), h.readout(1000));
   });
 
   it("is lost after the silence threshold, and paces at zero", () => {
@@ -64,9 +66,16 @@ describe("HuntSession", () => {
     assert.equal(h.readout(0).distance, "about a metre away");
   });
 
-  it("trims history by age, not count", () => {
+  it("retains only the newest readings during a burst", () => {
     const h = new HuntSession("x");
-    for(let t = 0; t <= HISTORY_SPAN_MS * 2; t += 100) h.feed(-60, null, t);
+    for(let t = 0; t < HISTORY_MAX_SAMPLES + 10; t++) h.feed(-60, null, t);
+    assert.equal(h.history.length, HISTORY_MAX_SAMPLES);
+    assert.equal(h.history[0].t, 10);
+  });
+
+  it("trims history by age below the sample cap", () => {
+    const h = new HuntSession("x");
+    for(let t = 0; t <= HISTORY_SPAN_MS * 2; t += 1000) h.feed(-60, null, t);
     const first = h.history[0].t, last = h.history[h.history.length - 1].t;
     assert.equal(last - first, HISTORY_SPAN_MS);
   });

@@ -33,12 +33,12 @@ export function createWebBluetoothRadio({
    */
   const listenerFor = onAdvert => e => {
     const ev = /** @type {BluetoothAdvertisingEvent} */ (e);
-    if(typeof ev.rssi !== "number") return;
+    if(ev.rssi == null || !Number.isFinite(ev.rssi)) return;
     onAdvert({
       id: ev.device.id,
       name: ev.device.name || ev.name || null,
       rssi: ev.rssi,
-      txPower: typeof ev.txPower === "number" ? ev.txPower : null,
+      txPower: ev.txPower != null && Number.isFinite(ev.txPower) ? ev.txPower : null,
       at: now()
     });
   };

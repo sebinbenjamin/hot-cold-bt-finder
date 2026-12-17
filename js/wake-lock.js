@@ -11,6 +11,7 @@ export function createWakeLock(nav = navigator){
   /** @type {Promise<void> | null} */
   let pending = null;
   let wanted = false;
+  let retryNeeded = false;
 
   async function request(){
     try{
@@ -18,20 +19,27 @@ export function createWakeLock(nav = navigator){
       if(wanted && !sentinel) sentinel = s;
       else s.release().catch(() => {});
     }catch{ /* denied, or the page is hidden; reacquire() retries on return */ }
-    finally{ pending = null; }
   }
 
+  /** @returns {Promise<void>} */
   function acquire(){
     wanted = true;
     if(sentinel && !sentinel.released) return Promise.resolve();
     if(!("wakeLock" in nav)) return Promise.resolve();
     sentinel = null;
-    pending ??= request();
+    pending ??= request().then(() => {
+      pending = null;
+      const retry = retryNeeded && wanted && !sentinel;
+      retryNeeded = false;
+      if(retry) return acquire();
+      return;
+    });
     return pending;
   }
 
   function release(){
     wanted = false;
+    retryNeeded = false;
     sentinel?.release().catch(() => {});
     sentinel = null;
   }
@@ -39,6 +47,10 @@ export function createWakeLock(nav = navigator){
   return {
     acquire,
     release,
-    reacquire(){ return wanted ? acquire() : Promise.resolve(); }
+    reacquire(){
+      if(!wanted) return Promise.resolve();
+      if(pending) retryNeeded = true;
+      return acquire();
+    }
   };
 }

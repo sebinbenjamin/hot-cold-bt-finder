@@ -27,6 +27,28 @@ function fakeNav(){
 }
 
 describe("wake lock", () => {
+  it("clears a rejected request so another acquire can succeed", async t => {
+    const f = fakeNav();
+    const request = t.mock.method(f.nav.wakeLock, "request");
+    request.mock.mockImplementationOnce(async () => { throw new Error("denied"); });
+    const lock = createWakeLock(f.nav);
+    await lock.acquire();
+    assert.equal(request.mock.callCount(), 1);
+    const next = lock.acquire();
+    await f.settleAll();
+    await next;
+    assert.equal(f.sentinels.length, 1);
+  });
+
+  it("retries once when visibility returns before the pending request rejects", async t => {
+    const f = fakeNav();
+    const request = t.mock.method(f.nav.wakeLock, "request", async () => { throw new Error("hidden"); });
+    const lock = createWakeLock(f.nav);
+    const first = lock.acquire();
+    await Promise.all([first, lock.reacquire(), lock.reacquire()]);
+    assert.equal(request.mock.callCount(), 2);
+  });
+
   it("holds one lock while wanted", async () => {
     const f = fakeNav();
     const lock = createWakeLock(f.nav);

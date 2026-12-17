@@ -3,7 +3,7 @@
    readout() is a pure projection, so the copy on screen is testable without a DOM. */
 
 import { strength, distanceText, trend } from "./signal.js";
-import { HISTORY_SPAN_MS, TARGET_LOST_MS } from "./config.js";
+import { HISTORY_MAX_SAMPLES, HISTORY_SPAN_MS, TARGET_LOST_MS } from "./config.js";
 
 /** @typedef {import("./signal.js").Sample} Sample */
 
@@ -41,9 +41,8 @@ export class HuntSession {
     this.#history.push({ t: at, ema });
     this.#lastHeard = at;
     this.#txPower = txPower;
-    // Trim by age, not count: advert rates vary from ~1 Hz (picker) to 10+ Hz (scan).
     const cutoff = at - HISTORY_SPAN_MS;
-    let drop = 0;
+    let drop = Math.max(0, this.#history.length - HISTORY_MAX_SAMPLES);
     while(drop < this.#history.length && this.#history[drop].t < cutoff) drop++;
     if(drop) this.#history.splice(0, drop);
   }
@@ -86,7 +85,7 @@ export class HuntSession {
       return { ...base, state: "lost", p: 0, tone: "neutral",
                word: "Lost it", why: `No signal for ${TARGET_LOST_MS / 1000} seconds` };
     }
-    const t = trend(this.#history, now);
+    const t = trend(this.#history, this.#lastHeard);
     switch(t.kind){
       case "settling":
         return { ...base, state: "live", tone: "neutral", word: "Hold still", why: "Building a baseline" };

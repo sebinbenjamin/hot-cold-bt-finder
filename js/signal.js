@@ -19,7 +19,9 @@ import {
  * @param {number} [alpha]
  */
 export function smooth(prev, sample, alpha = ALPHA){
-  return prev == null ? sample : prev + alpha * (sample - prev);
+  if(prev == null || !Number.isFinite(prev)) return Number.isFinite(sample) ? sample : RSSI_MIN;
+  if(!Number.isFinite(sample)) return prev;
+  return prev + (Number.isFinite(alpha) ? alpha : ALPHA) * (sample - prev);
 }
 
 /**
@@ -28,6 +30,7 @@ export function smooth(prev, sample, alpha = ALPHA){
  * @param {number} rssi dBm
  */
 export function strength(rssi){
+  if(!Number.isFinite(rssi)) return 0;
   return Math.max(0, Math.min(1, (rssi - RSSI_MIN) / (RSSI_MAX - RSSI_MIN)));
 }
 
@@ -39,7 +42,8 @@ export function strength(rssi){
  * @returns {number} metres
  */
 export function estimateMetres(rssi, txPower){
-  const tx = typeof txPower === "number" ? txPower : TX_POWER;
+  const tx = txPower != null && Number.isFinite(txPower) ? txPower : TX_POWER;
+  if(!Number.isFinite(rssi)) rssi = RSSI_MIN;
   return Math.pow(10, (tx - rssi) / (10 * PATH_LOSS));
 }
 
@@ -72,9 +76,14 @@ export function distanceText(rssi, txPower){
  */
 export function trend(history, now){
   if(history.length < TREND_MIN_SAMPLES) return { kind: "settling" };
-  const past = history.find(s => now - s.t <= TREND_WINDOW_MS);
-  if(!past) return { kind: "settling" };
-  const delta = history[history.length - 1].ema - past.ema;
+  const last = history[history.length - 1];
+  let past = last;
+  for(let i = history.length - 2; i >= 0; i--){
+    if(now - history[i].t > TREND_WINDOW_MS) break;
+    past = history[i];
+  }
+  if(past === last) return { kind: "settling" };
+  const delta = last.ema - past.ema;
   if(delta > TREND_DEADBAND_DB) return { kind: "warmer", delta };
   if(delta < -TREND_DEADBAND_DB) return { kind: "colder", delta };
   return { kind: "steady", delta };
@@ -86,6 +95,7 @@ export function trend(history, now){
  * @returns {number} ms
  */
 export function clickInterval(p){
+  if(!Number.isFinite(p)) return CLICK_SLOWEST_MS;
   const clamped = Math.max(0, Math.min(1, p));
   return Math.round(CLICK_SLOWEST_MS - clamped * (CLICK_SLOWEST_MS - CLICK_FASTEST_MS));
 }

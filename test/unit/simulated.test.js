@@ -62,7 +62,18 @@ describe("simulated radio", () => {
     const rssi = [];
     await radio.scan(ad => { if(ad.id === "sim-watch") rssi.push(ad.rssi); });
     for(const m of [20, 10, 5, 1]){ radio.control.setDistance("sim-watch", m); radio.control.tick(); }
-    assert.deepEqual([...rssi].sort((a, b) => a - b), rssi);
+    assert.equal(rssi.length, 4);
+    for(let i = 1; i < rssi.length; i++) assert.ok(rssi[i] > rssi[i - 1]);
+  });
+
+  it("keeps readings finite after invalid control inputs", async () => {
+    const radio = manual();
+    radio.control.setNoise(Infinity);
+    radio.control.setDistance("sim-watch", NaN);
+    const seen = /** @type {number[]} */ ([]);
+    await radio.scan(ad => { if(ad.id === "sim-watch") seen.push(ad.rssi); });
+    radio.control.tick();
+    assert.ok(Number.isFinite(seen[0]));
   });
 
   it("goes quiet when silenced and stops delivering after stop()", async () => {
@@ -112,15 +123,16 @@ describe("simulated radio", () => {
     sub.stop();
   });
 
-  it("runs its own timer only while someone listens", async () => {
+  it("runs its own timer only while someone listens", async t => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
     let n = 0;
     const radio = createSimulatedRadio({ intervalMs: 5 });
     const sub = await radio.scan(() => n++);
-    await new Promise(r => setTimeout(r, 40));
+    t.mock.timers.tick(40);
     sub.stop();
     const after = n;
-    assert.ok(after > 0);
-    await new Promise(r => setTimeout(r, 30));
+    assert.equal(after, 8 * DEFAULT_FLEET.length);
+    t.mock.timers.tick(30);
     assert.equal(n, after);
   });
 });

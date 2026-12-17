@@ -38,12 +38,16 @@ export class DeviceStore {
    * @returns {DeviceRecord}
    */
   observe(ad){
-    const d = this.#devices.get(ad.id) ?? this.#create(ad.id, false);
+    const existing = this.#devices.get(ad.id);
+    const d = existing ?? this.#create(ad.id, false);
+    if(!Number.isFinite(ad.rssi)) return d;
+    if(!existing) this.#devices.set(ad.id, d);
     if(!d.name && ad.name) d.name = ad.name;
-    if(typeof ad.txPower === "number") d.txPower = ad.txPower;
+    if(ad.txPower != null && Number.isFinite(ad.txPower)) d.txPower = ad.txPower;
     d.rssi = ad.rssi;
     d.ema = smooth(d.ema, ad.rssi);
     d.lastSeen = ad.at;
+    if(this.#devices.size > MAX_DEVICES * 2) this.prune(ad.at);
     return d;
   }
 
@@ -55,8 +59,15 @@ export class DeviceStore {
   pin(id, name){
     const d = this.#devices.get(id) ?? this.#create(id, true);
     d.pinned = true;
+    this.#devices.set(id, d);
     if(!d.name && name) d.name = name;
     return d;
+  }
+
+  /** @param {string} id */
+  unpin(id){
+    const d = this.#devices.get(id);
+    if(d) d.pinned = false;
   }
 
   /** @param {string} id */
@@ -67,7 +78,7 @@ export class DeviceStore {
    * MAX_DEVICES. Anyone nearby can advertise under endless addresses, so the map needs a ceiling
    * as well as an expiry.
    * @param {number} now
-   * @param {string | null} keep an id to retain regardless, i.e. the hunt target
+   * @param {string | null} [keep] an id to retain regardless, i.e. the hunt target
    * @returns {string[]} removed ids
    */
   prune(now, keep = null){
@@ -105,7 +116,6 @@ export class DeviceStore {
   #create(id, pinned){
     /** @type {DeviceRecord} */
     const d = { id, name: "", rssi: null, ema: null, txPower: null, lastSeen: 0, pinned };
-    this.#devices.set(id, d);
     return d;
   }
 }

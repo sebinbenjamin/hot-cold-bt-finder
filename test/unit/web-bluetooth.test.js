@@ -8,10 +8,12 @@ import { RadioError } from "../../js/radio/radio.js";
 
 /**
  * @param {EventTarget} target
- * @param {{ id: string, name?: string, rssi?: number, txPower?: number }} a
+ * @param {{ id: string, name?: string, eventName?: string, rssi?: number | null, txPower?: number }} a
  */
-function advertise(target, { id, name, rssi, txPower }){
-  target.dispatchEvent(Object.assign(new Event("advertisementreceived"), { device: { id, name }, rssi, txPower }));
+function advertise(target, { id, name, eventName, rssi, txPower }){
+  target.dispatchEvent(Object.assign(new Event("advertisementreceived"), {
+    device: { id, name }, name: eventName, rssi, txPower
+  }));
 }
 
 class FakeScan {
@@ -53,6 +55,19 @@ const radioFor = (bt, extra = {}) =>
   createWebBluetoothRadio({ bluetooth: /** @type {any} */ (bt), canWatch: true, now: () => 42, ...extra });
 
 describe("capabilities", () => {
+  it("rejects both acquisition paths when Bluetooth is unavailable", async () => {
+    const radio = createWebBluetoothRadio({ bluetooth: undefined, canWatch: false });
+    await assert.rejects(radio.scan(() => {}), { code: "Unavailable" });
+    await assert.rejects(radio.pick({}), { code: "Unavailable" });
+  });
+
+  it("leaves availability unknown without getAvailability", async () => {
+    const bt = new FakeBluetooth();
+    Object.defineProperty(bt, "getAvailability", { value: undefined });
+    assert.deepEqual(await radioFor(bt).capabilities(),
+      { hasBluetooth: true, available: null, canScan: true, canWatch: true });
+  });
+
   it("reports no Bluetooth when the API is missing", async () => {
     const caps = await createWebBluetoothRadio({ bluetooth: undefined, canWatch: false }).capabilities();
     assert.deepEqual(caps, { hasBluetooth: false, available: null, canScan: false, canWatch: false });
@@ -88,8 +103,13 @@ describe("scan", () => {
     await radioFor(bt).scan(seen);
     advertise(bt, { id: "a", name: "Tag", rssi: -60, txPower: -50 });
     advertise(bt, { id: "b" });
+    advertise(bt, { id: "c", rssi: null });
+    advertise(bt, { id: "d", rssi: NaN });
+    advertise(bt, { id: "e", rssi: Infinity });
+    advertise(bt, { id: "f", name: "", eventName: "Beacon", rssi: -55, txPower: Infinity });
     assert.deepEqual(seen.mock.calls.map(c => c.arguments[0]), [
-      { id: "a", name: "Tag", rssi: -60, txPower: -50, at: 42 }
+      { id: "a", name: "Tag", rssi: -60, txPower: -50, at: 42 },
+      { id: "f", name: "Beacon", rssi: -55, txPower: null, at: 42 }
     ]);
   });
 
@@ -134,6 +154,12 @@ describe("scan", () => {
 });
 
 describe("pick", () => {
+  it("preserves chooser errors other than cancellation", async () => {
+    const bt = new FakeBluetooth();
+    bt.requestDeviceImpl = async () => { throw new DOMException("blocked", "SecurityError"); };
+    await assert.rejects(radioFor(bt).pick({}), { code: "SecurityError" });
+  });
+
   it("passes the filter as a name prefix, or accepts all without one", async () => {
     const bt = new FakeBluetooth();
     const radio = radioFor(bt);

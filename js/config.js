@@ -23,6 +23,7 @@ export const DEVICE_TTL_MS = 12000;   // unpinned devices silent this long leave
 export const MAX_DEVICES = 500;       // unpinned records kept; rotating or forged addresses can't grow it
 export const TARGET_LOST_MS = 8000;  // hunt target silent this long reads "Lost it"
 export const HISTORY_SPAN_MS = 60000; // width of the hunt trace, and how much history is kept
+export const HISTORY_MAX_SAMPLES = 400; // cap bursts even within the trace window
 
 /* ---- Scanning ---- */
 /* With acceptAllAdvertisements the requestLEScan() promise is designed not to settle until the

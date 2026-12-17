@@ -7,6 +7,9 @@ import {
 } from "../../js/support.js";
 
 describe("detectPlatform", () => {
+  it("recognises Android from client hints alone", () => {
+    assert.equal(detectPlatform({ uaPlatform: "Android", userAgent: "Linux x86_64" }), "android");
+  });
   for(const [nav, expected] of /** @type {const} */ ([
     [{ userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/131", platform: "Linux armv8l" }, "android"],
     [{ userAgent: "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) Chrome/131", platform: "Linux x86_64" }, "chromeos"],
@@ -87,6 +90,8 @@ describe("failure copy", () => {
   it("suggests the permission on Android and the picker elsewhere when a scan is silent", () => {
     assert.match(scanSilenceMessage("android"), /Nearby devices/);
     assert.match(scanSilenceMessage("windows"), /by hand/);
+    assert.match(scanSilenceMessage("chromeos"), /by hand/);
+    assert.doesNotMatch(scanSilenceMessage("chromeos"), /Nearby devices|Android/);
   });
 
   it("treats a dismissed chooser as no failure at all", () => {

@@ -26,7 +26,7 @@
  */
 export function detectPlatform({ userAgent = "", platform = "", uaPlatform = "" }){
   const p = uaPlatform || platform;
-  if(/android/i.test(userAgent)) return "android";
+  if(/android/i.test(p + userAgent)) return "android";
   if(/cros|chrome ?os/i.test(p + userAgent)) return "chromeos";
   if(/win/i.test(p)) return "windows";
   if(/mac/i.test(p)) return "mac";
@@ -99,7 +99,7 @@ export function scanFailureMessage(code, platform){
  * @param {Platform} platform
  */
 export function scanSilenceMessage(platform){
-  return scanningProven(platform)
+  return platform === "android"
     ? "Nothing coming through. Allow Nearby devices for Chrome (Location, on Android 11 and older), then scan again."
     : "Nothing coming through. Add a device by hand instead.";
 }

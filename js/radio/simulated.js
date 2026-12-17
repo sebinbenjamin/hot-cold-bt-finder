@@ -73,6 +73,7 @@ export function createSimulatedRadio({
   now = Date.now
 } = {}){
   const random = mulberry32(seed);
+  if(!Number.isFinite(noiseDb)) noiseDb = 0;
   const gaussian = () => {
     // Box-Muller; 1 - random() keeps log() away from zero.
     const u = 1 - random(), v = random();
@@ -84,7 +85,7 @@ export function createSimulatedRadio({
   /** @param {SimDeviceSpec} s */
   const add = s => devices.set(s.id, {
     id: s.id, name: s.name, metres: clampMetres(s.metres),
-    txPower: typeof s.txPower === "number" ? s.txPower : null, held: false, silent: false
+    txPower: s.txPower != null && Number.isFinite(s.txPower) ? s.txPower : null, held: false, silent: false
   });
   fleet.forEach(add);
 
@@ -180,7 +181,7 @@ export function createSimulatedRadio({
       setDistance(id, metres){ const d = get(id); d.metres = clampMetres(metres); d.held = true; },
       release(id){ get(id).held = false; },
       setSilent(id, silent){ get(id).silent = silent; },
-      setNoise(db){ noiseDb = Math.max(0, db); },
+      setNoise(db){ if(Number.isFinite(db)) noiseDb = Math.max(0, db); },
       failNextScan(code){ failNextScan = code; },
       tick
     }
@@ -188,7 +189,9 @@ export function createSimulatedRadio({
 }
 
 /** @param {number} m */
-function clampMetres(m){ return Math.max(MIN_METRES, Math.min(MAX_METRES, m)); }
+function clampMetres(m){
+  return Number.isFinite(m) ? Math.max(MIN_METRES, Math.min(MAX_METRES, m)) : MAX_METRES;
+}
 
 /**
  * Small, fast, seedable PRNG: same seed, same fleet behaviour, every run.
