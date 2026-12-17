@@ -6,14 +6,15 @@
 <meta name="theme-color" content="#10131A">
 <meta name="description" content="Find a Bluetooth device by walking towards it: a live signal meter with a warmer/colder verdict and a click track that speeds up as you get closer.">
 <!-- Device names arrive over the air and are attacker-controlled. The app never parses them as
-     HTML; this policy is the second line: no inline script, no third-party script at all. -->
+     HTML; this policy is the second line. Everything is denied except our own files, nothing can
+     be fetched or sent elsewhere, and Trusted Types make the browser itself refuse innerHTML and
+     the like. Keep it first: it only covers what follows it. -->
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+      content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta name="referrer" content="no-referrer">
 <title>Hot Cold — Bluetooth finder</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/fonts.css">
 <link rel="stylesheet" href="css/styles.css">
 <script type="module" src="js/main.js"></script>
 </head>
@@ -48,7 +49,9 @@
   <ul id="list" aria-label="Nearby devices, strongest first"></ul>
   <div class="empty" id="empty">Nothing yet.</div>
 
-  <div class="note" id="support"></div>
+  <!-- Replaced once the app starts. If a module fails to load (say, a half-updated cache right
+       after a deploy) this is what stays on screen, and it names the fix. -->
+  <div class="note" id="support">Starting up… If this message stays, reload the page.</div>
 
   <!-- ?debug diagnostics. Not a .view: it lives inside the list view. -->
   <section id="debug" aria-label="Diagnostics" hidden>

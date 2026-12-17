@@ -1,17 +1,18 @@
 // @ts-check
 import { test as base, expect } from "@playwright/test";
 
-/* Every test runs hermetically and fails on any page error or console error, which also catches
-   Content-Security-Policy violations. Web fonts are stubbed so the suite never touches the
-   network. */
+/* Every test fails on any page error or console error, which also catches Content-Security-Policy
+   violations, and on any request that leaves our own origin: the page contacts no third party. */
 export const test = base.extend({
-  page: async ({ page }, use) => {
+  page: async ({ page, baseURL }, use) => {
     /** @type {string[]} */
     const problems = [];
+    const origin = new URL(baseURL ?? "").origin;
+    page.on("request", req => {
+      if(new URL(req.url()).origin !== origin) problems.push(`third-party request: ${req.url()}`);
+    });
     page.on("pageerror", err => problems.push(`pageerror: ${err.message}`));
     page.on("console", msg => { if(msg.type() === "error") problems.push(`console: ${msg.text()}`); });
-    await page.route(/fonts\.(googleapis|gstatic)\.com/, route =>
-      route.fulfill({ status: 200, contentType: "text/css", body: "" }));
 
     await use(page);
 
